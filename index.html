@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Garmin Connect 数据看板</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --primary: #2563eb;
+      --primary-dark: #1e40af;
+      --accent: #06b6d4;
+      --good: #10b981;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0e7490 100%);
+      color: #fff;
+      padding: 28px 32px 24px;
+    }
+    header h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: .5px; }
+    header p { margin: 0; opacity: .85; font-size: 14px; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; }
+    .section-title {
+      display: flex; align-items: center; gap: 10px;
+      margin: 28px 0 14px; font-size: 18px; font-weight: 700;
+    }
+    .section-title::before {
+      content: ""; width: 4px; height: 20px; border-radius: 2px;
+      background: linear-gradient(180deg, var(--primary), var(--accent));
+    }
+    .kpi-grid {
+      display: grid; gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px; box-shadow: var(--shadow);
+    }
+    .kpi .label { color: var(--muted); font-size: 13px; }
+    .kpi .value { font-size: 28px; font-weight: 750; margin: 6px 0 2px; letter-spacing: -.5px; }
+    .kpi .unit { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 3px; }
+    .kpi .note { font-size: 12px; color: var(--muted); }
+    .status-banner {
+      margin-top: 16px; padding: 18px 20px; border-radius: 14px;
+      background: linear-gradient(90deg, #eff6ff, #f0fdfa);
+      border: 1px solid #bfdbfe; box-shadow: var(--shadow);
+    }
+    .status-banner h3 { margin: 0 0 6px; font-size: 16px; color: var(--primary-dark); }
+    .status-banner p { margin: 0; font-size: 13px; color: #475569; }
+    .badge {
+      display: inline-block; padding: 2px 9px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; margin-left: 8px;
+      background: #dbeafe; color: #1e40af;
+    }
+    .badge.good { background: #d1fae5; color: #047857; }
+    .badge.warn { background: #fef3c7; color: #b45309; }
+    .badge.bad { background: #fee2e2; color: #b91c1c; }
+    .chart-grid {
+      display: grid; gap: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+    }
+    .chart-card h3 { margin: 0 0 4px; font-size: 15px; }
+    .chart-card .sub { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+    .chart-box { width: 100%; overflow-x: auto; }
+    svg { display: block; width: 100%; height: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; background: #f8fafc; }
+    th:hover { color: var(--primary); }
+    tbody tr:hover { background: #f8fafc; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .tag {
+      display: inline-block; padding: 2px 8px; border-radius: 6px;
+      background: #e0f2fe; color: #075985; font-size: 12px;
+    }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    footer { margin-top: 30px; font-size: 12px; color: var(--muted); text-align: center; }
+    @media (max-width: 640px) {
+      header { padding: 22px 18px; }
+      .wrap { padding: 18px 12px 40px; }
+      .chart-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+  </head>
+<body>
+  <header>
+    <h1>Garmin Connect 数据看板</h1>
+    <p>账号：因为太帅被罚五块 &nbsp;|&nbsp; 数据更新：<span id="dataStamp">2026-12-12 12:00</span> &nbsp;|&nbsp; 来源：Garmin Connect</p>
+  </header>
+
+  <div class="wrap">
+    <div class="section-title">核心指标</div>
+    <div class="kpi-grid" id="kpis"></div>
+
+    <div class="status-banner">
+      <h3>训练状态：恢复 <span class="badge good">整体体能稳定</span></h3>
+      <p>训练负荷重点：缺乏低强度有氧负荷。您的训练负荷最近一直很低，但这帮助您的身体恢复得很好，整体体能状况保持稳定。</p>
+    </div>
+
+    <div class="section-title">图表分析</div>
+    <div class="chart-grid">
+      <div class="card chart-card">
+        <h3>每次活动距离</h3>
+        <p class="sub">按日期排列，单位：公里</p>
+        <div class="chart-box" id="chartDistance"></div>
+      </div>
+      <div class="card chart-card">
+        <h3>累计距离趋势</h3>
+        <p class="sub">从旧到新累计，单位：公里</p>
+        <div class="chart-box" id="chartCumulative"></div>
+      </div>
+      <div class="card chart-card">
+        <h3>平均配速趋势</h3>
+        <p class="sub">数值越低越快，单位：分/公里</p>
+        <div class="chart-box" id="chartPace"></div>
+      </div>
+      <div class="card chart-card">
+        <h3>最大摄氧量（VO2max）6 个月趋势</h3>
+        <p class="sub">单位：ml/kg/min，当前 59（极佳）</p>
+        <div class="chart-box" id="chartVo2"></div>
+      </div>
+      <div class="card chart-card">
+        <h3>近 4 周训练状态区间</h3>
+        <p class="sub">2026-11-16 至 2026-12-12，颜色以 Garmin 页面显示为准</p>
+        <div class="chart-box" id="chartStatus"></div>
+        <div class="legend">
+          <span><i class="dot" style="background:#2563eb"></i>蓝色区间</span>
+          <span><i class="dot" style="background:#10b981"></i>绿色区间</span>
+          <span><i class="dot" style="background:#f59e0b"></i>黄色区间</span>
+          <span><i class="dot" style="background:#c026d3"></i>紫色区间</span>
+        </div>
+      </div>
+      <div class="card chart-card">
+        <h3>热量消耗</h3>
+        <p class="sub">按活动统计，单位：千卡</p>
+        <div class="chart-box" id="chartCalories"></div>
+      </div>
+    </div>
+
+    <div class="section-title">活动明细</div>
+    <div class="card" style="overflow-x:auto;">
+      <table id="activityTable">
+        <thead>
+          <tr>
+            <th data-key="date">日期</th>
+            <th data-key="title">活动</th>
+            <th data-key="km" class="num">距离(km)</th>
+            <th data-key="sec" class="num">时间</th>
+            <th data-key="paceSec" class="num">配速(/km)</th>
+            <th data-key="elev" class="num">爬升(m)</th>
+            <th data-key="kcal" class="num">热量(kcal)</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <footer>
+      数据来源：Garmin Connect 中国站官方 Personal API。同步任务每天 08:00 运行并更新 garmin_dashboard_data.js；看板打开时自动读取最新数据。训练状态文字评级来自页面快照，其余指标来自官方 API。
+    </footer>
+  </div>
+
+<script src="garmin_dashboard_data.js"></script>
+<script>
+const activities = [
+  {date:"2026-12-06", title:"佛山市 跑步", km:11.01, time:"53:03", sec:3183, pace:"4:49", paceSec:289, elev:3, kcal:702},
+  {date:"2026-12-05", title:"佛山市 跑步", km:21.48, time:"1:41:14", sec:6074, pace:"4:43", paceSec:283, elev:8, kcal:1328},
+  {date:"2026-11-29", title:"佛山市 - 亚索800", km:14.22, time:"1:10:53", sec:4253, pace:"4:59", paceSec:299, elev:15, kcal:913},
+  {date:"2026-11-22", title:"南京市 跑步", km:42.57, time:"2:59:15", sec:10755, pace:"4:13", paceSec:253, elev:54, kcal:2551},
+  {date:"2026-11-18", title:"佛山市 跑步", km:11.02, time:"49:00", sec:2940, pace:"4:27", paceSec:267, elev:2, kcal:680},
+  {date:"2026-11-15", title:"佛山市 - 亚索800", km:10.77, time:"53:16", sec:3196, pace:"4:57", paceSec:297, elev:4, kcal:694},
+  {date:"2026-11-08", title:"合肥市 跑步", km:42.51, time:"3:03:48", sec:11028, pace:"4:19", paceSec:259, elev:129, kcal:2548},
+  {date:"2026-11-05", title:"佛山市 跑步", km:11.03, time:"51:14", sec:3074, pace:"4:39", paceSec:279, elev:0, kcal:682},
+  {date:"2026-11-01", title:"佛山市 - 亚索800", km:23.22, time:"1:57:23", sec:7043, pace:"5:03", paceSec:303, elev:4, kcal:1437},
+  {date:"2026-10-30", title:"佛山市 跑步", km:11.03, time:"46:01", sec:2761, pace:"4:10", paceSec:250, elev:1, kcal:660}
+];
+
+const vo2Labels = ["7/1","7/29","8/26","9/23","10/21","11/18","12/16"];
+const vo2Values = [57.0, 57.5, 58.5, 59.5, 60.5, 59.0, 59.0];
+
+const live = window.GARMIN_DATA;
+if (live && Array.isArray(live.activities) && live.activities.length) {
+  activities.length = 0;
+  live.activities.slice().reverse().forEach(a => {
+    if (a.km == null || a.sec == null) return;
+    activities.push({
+      date: a.date || "",
+      title: a.title || "未命名活动",
+      km: a.km,
+      sec: a.sec,
+      time: fmtSec(a.sec),
+      paceSec: a.paceSec || Math.round(a.sec / a.km),
+      pace: fmtPace(a.paceSec || Math.round(a.sec / a.km)),
+      elev: a.elev || 0,
+      kcal: a.kcal || 0
+    });
+  });
+}
+if (live && Array.isArray(live.vo2) && live.vo2.length) {
+  vo2Labels.length = 0;
+  vo2Values.length = 0;
+  live.vo2.slice(-7).forEach(v => {
+    vo2Labels.push(String(v.date).slice(5).replace("-", "/"));
+    vo2Values.push(v.value);
+  });
+}
+if (live && live.updatedAt) {
+  const stamp = document.getElementById("dataStamp");
+  if (stamp) stamp.textContent = String(live.updatedAt).replace("T", " ").slice(0, 16);
+}
+
+function fmtSec(s) {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return h > 0 ? h + ":" + String(m).padStart(2,"0") + ":" + String(sec).padStart(2,"0")
+               : String(m).padStart(2,"0") + ":" + String(sec).padStart(2,"0");
+}
+function fmtPace(sec) { return Math.floor(sec/60) + "'" + String(sec%60).padStart(2,"0") + '"'; }
+
+const totalKm = activities.reduce((s,a)=>s+a.km,0);
+const totalSec = activities.reduce((s,a)=>s+a.sec,0);
+const totalKcal = activities.reduce((s,a)=>s+a.kcal,0);
+const totalElev = activities.reduce((s,a)=>s+a.elev,0);
+const avgPace = totalSec / totalKm;
+
+const kpis = [
+  {label:"总距离", value:totalKm.toFixed(2), unit:"km", note:"10 次活动"},
+  {label:"总时长", value:(totalSec/3600).toFixed(1), unit:"小时", note:"约 " + fmtSec(totalSec)},
+  {label:"平均配速", value:fmtPace(avgPace), unit:"/km", note:"按总距离加权"},
+  {label:"总消耗", value:totalKcal.toLocaleString(), unit:"kcal", note:"活动热量"},
+  {label:"最大摄氧量", value:"59", unit:"ml/kg/min", note:"评级：极佳"},
+  {label:"短期训练负荷", value:"223", unit:"", note:"评级：低"},
+  {label:"HRV 状态", value:"56", unit:"ms", note:"状态：不平衡"},
+  {label:"累计爬升", value:totalElev, unit:"m", note:"10 次活动合计"}
+];
+document.getElementById("kpis").innerHTML = kpis.map(k =>
+  '<div class="card kpi"><div class="label">'+k.label+'</div><div class="value">'+k.value+'<span class="unit">'+k.unit+'</span></div><div class="note">'+k.note+'</div></div>'
+).join("");
+
+function svgBar(id, labels, values, opts) {
+  opts = opts || {};
+  const W = 620, H = 260, L = 54, R = 18, T = 18, B = 54;
+  const pw = W - L - R, ph = H - T - B;
+  const max = opts.max || Math.max.apply(null, values) * 1.15;
+  const n = values.length;
+  const slot = pw / n;
+  const bw = Math.min(38, slot * 0.62);
+  let s = '<svg viewBox="0 0 '+W+' '+H+'" role="img">';
+  for (let i=0;i<=4;i++) {
+    const y = T + ph - ph*i/4;
+    const v = max*i/4;
+    s += '<line x1="'+L+'" y1="'+y+'" x2="'+(W-R)+'" y2="'+y+'" stroke="#e5e7eb" stroke-width="1"/>';
+    s += '<text x="'+(L-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="11" fill="#6b7280">'+v.toFixed(opts.dec||0)+'</text>';
+  }
+  values.forEach((v,i)=>{
+    const x = L + slot*i + (slot-bw)/2;
+    const h = Math.max(2, ph * v / max);
+    const y = T + ph - h;
+    const color = opts.color || "#2563eb";
+    s += '<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+h+'" rx="4" fill="'+color+'"><title>'+labels[i]+"："+v.toFixed(opts.dec||0)+(opts.unit||"")+'</title></rect>';
+    s += '<text x="'+(x+bw/2)+'" y="'+(H-32)+'" text-anchor="middle" font-size="10" fill="#6b7280" transform="rotate(-35 '+(x+bw/2)+' '+(H-32)+')">'+labels[i]+'</text>';
+  });
+  s += '</svg>';
+  document.getElementById(id).innerHTML = s;
+}
+
+function svgLine(id, labels, values, opts) {
+  opts = opts || {};
+  const W = 620, H = 260, L = 54, R = 18, T = 22, B = 54;
+  const pw = W - L - R, ph = H - T - B;
+  const min = opts.min !== undefined ? opts.min : Math.min.apply(null, values);
+  const max = opts.max !== undefined ? opts.max : Math.max.apply(null, values);
+  const range = (max - min) || 1;
+  const pts = values.map((v,i)=>({
+    x: L + (labels.length===1?pw/2:pw*i/(labels.length-1)),
+    y: T + ph - (v-min)/range*ph,
+    v: v
+  }));
+  let s = '<svg viewBox="0 0 '+W+' '+H+'" role="img">';
+  for (let i=0;i<=4;i++) {
+    const y = T + ph - ph*i/4;
+    const v = min + range*i/4;
+    s += '<line x1="'+L+'" y1="'+y+'" x2="'+(W-R)+'" y2="'+y+'" stroke="#e5e7eb" stroke-width="1"/>';
+    s += '<text x="'+(L-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="11" fill="#6b7280">'+v.toFixed(opts.dec||1)+'</text>';
+  }
+  if (opts.area) {
+    const d = 'M '+pts[0].x+' '+(T+ph)+' '+pts.map(p=>'L '+p.x+' '+p.y).join(' ')+' L '+pts[pts.length-1].x+' '+(T+ph)+' Z';
+    s += '<path d="'+d+'" fill="'+(opts.areaColor||"#dbeafe")+'" opacity="0.75"/>';
+  }
+  const line = pts.map((p,i)=>(i?'L ':'M ')+p.x+' '+p.y).join(' ');
+  s += '<path d="'+line+'" fill="none" stroke="'+(opts.color||"#2563eb")+'" stroke-width="2.5" stroke-linejoin="round"/>';
+  pts.forEach((p,i)=>{
+    s += '<circle cx="'+p.x+'" cy="'+p.y+'" r="4" fill="#fff" stroke="'+(opts.color||"#2563eb")+'" stroke-width="2"><title>'+labels[i]+"："+p.v.toFixed(opts.dec||1)+(opts.unit||"")+'</title></circle>';
+  });
+  pts.forEach((p,i)=>{
+    if (labels.length <= 8 || i%2===0 || i===labels.length-1) {
+      s += '<text x="'+p.x+'" y="'+(H-32)+'" text-anchor="middle" font-size="10" fill="#6b7280" transform="rotate(-35 '+p.x+' '+(H-32)+')">'+labels[i]+'</text>';
+    }
+  });
+  s += '</svg>';
+  document.getElementById(id).innerHTML = s;
+}
+
+const asc = activities.slice().reverse();
+svgBar("chartDistance", asc.map(a=>a.date.slice(5)), asc.map(a=>a.km), {color:"#2563eb", unit:" km", dec:2, max:50});
+let cum = 0;
+const cumValues = asc.map(a=>{ cum += a.km; return Number(cum.toFixed(2)); });
+svgLine("chartCumulative", asc.map(a=>a.date.slice(5)), cumValues, {color:"#0891b2", area:true, areaColor:"#cffafe", unit:" km", dec:1});
+svgLine("chartPace", asc.map(a=>a.date.slice(5)), asc.map(a=>a.paceSec/60), {color:"#7c3aed", unit:" 分/km", dec:2, min:4.0, max:5.2});
+svgLine("chartVo2", vo2Labels, vo2Values, {color:"#10b981", area:true, areaColor:"#d1fae5", unit:" ml/kg/min", dec:1, min:55, max:62});
+svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:"#f59e0b", unit:" kcal", dec:0, max:2800});
+
+(function(){
+  const W=620,H=110,L=10,R=10,T=34,B=30;
+  const segs=[{w:23,c:"#2563eb"},{w:15,c:"#10b981"},{w:11,c:"#f59e0b"},{w:6,c:"#2563eb"},{w:16,c:"#f59e0b"},{w:29,c:"#c026d3"}];
+  let x=L; const pw=W-L-R;
+  let s='<svg viewBox="0 0 '+W+' '+H+'" role="img">';
+  segs.forEach((g,i)=>{
+    const w=pw*g.w/100;
+    s+='<rect x="'+x+'" y="'+T+'" width="'+(w-2)+'" height="34" rx="4" fill="'+g.c+'"><title>状态区间 '+(i+1)+'</title></rect>';
+    x+=w;
+  });
+  ["11/16","11/23","11/30","12/07"].forEach((lab,i)=>{
+    const px=L+pw*i/3;
+    s+='<text x="'+px+'" y="'+(T-8)+'" text-anchor="middle" font-size="11" fill="#6b7280">'+lab+'</text>';
+  });
+  s+='</svg>';
+  document.getElementById("chartStatus").innerHTML=s;
+})();
+
+(function(){
+  const tbody = document.querySelector("#activityTable tbody");
+  let sortKey="date", sortDir=-1;
+  function render() {
+    const rows = activities.slice().sort((a,b)=>{
+      let va=a[sortKey], vb=b[sortKey];
+      if (typeof va==="string") return va.localeCompare(vb)*sortDir;
+      return (va-vb)*sortDir;
+    });
+    tbody.innerHTML = rows.map(a=>
+      '<tr><td>'+a.date+'</td><td><span class="tag">'+a.title+'</span></td>'+
+      '<td class="num">'+a.km.toFixed(2)+'</td><td class="num">'+a.time+'</td>'+
+      '<td class="num">'+a.pace+'</td><td class="num">'+a.elev+'</td><td class="num">'+a.kcal.toLocaleString()+'</td></tr>'
+    ).join("");
+  }
+  document.querySelectorAll("#activityTable th").forEach(th=>{
+    th.addEventListener("click",()=>{
+      const k=th.dataset.key;
+      if (sortKey===k) sortDir*=-1; else { sortKey=k; sortDir=-1; }
+      render();
+    });
+  });
+  render();
+})();
+</script>
+</body>
+</html>
