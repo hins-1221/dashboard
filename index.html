@@ -228,13 +228,17 @@ if (live && live.updatedAt) {
 }
 
 function fmtSec(s) {
+  s = Math.round(s || 0);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
   return h > 0 ? h + ":" + String(m).padStart(2,"0") + ":" + String(sec).padStart(2,"0")
                : String(m).padStart(2,"0") + ":" + String(sec).padStart(2,"0");
 }
-function fmtPace(sec) { return Math.floor(sec/60) + "'" + String(sec%60).padStart(2,"0") + '"'; }
+function fmtPace(sec) {
+  sec = Math.round(sec || 0);
+  return Math.floor(sec/60) + "'" + String(sec%60).padStart(2,"0") + '"';
+}
 
 const totalKm = activities.reduce((s,a)=>s+a.km,0);
 const totalSec = activities.reduce((s,a)=>s+a.sec,0);
@@ -242,15 +246,30 @@ const totalKcal = activities.reduce((s,a)=>s+a.kcal,0);
 const totalElev = activities.reduce((s,a)=>s+a.elev,0);
 const avgPace = totalSec / totalKm;
 
+const actCount = activities.length;
+let latestVo2 = null;
+if (live && Array.isArray(live.vo2) && live.vo2.length) latestVo2 = live.vo2[live.vo2.length - 1].value;
+let latestHrv = null;
+if (live && Array.isArray(live.hrv) && live.hrv.length) {
+  latestHrv = live.hrv[live.hrv.length - 1].value;
+}
+function vo2Rating(v) {
+  if (v == null) return "暂无数据";
+  if (v >= 60) return "极佳";
+  if (v >= 55) return "优秀";
+  if (v >= 50) return "良好";
+  if (v >= 45) return "一般";
+  return "偏低";
+}
 const kpis = [
-  {label:"总距离", value:totalKm.toFixed(2), unit:"km", note:"10 次活动"},
+  {label:"总距离", value:totalKm.toFixed(2), unit:"km", note:actCount + " 次活动"},
   {label:"总时长", value:(totalSec/3600).toFixed(1), unit:"小时", note:"约 " + fmtSec(totalSec)},
   {label:"平均配速", value:fmtPace(avgPace), unit:"/km", note:"按总距离加权"},
   {label:"总消耗", value:totalKcal.toLocaleString(), unit:"kcal", note:"活动热量"},
-  {label:"最大摄氧量", value:"59", unit:"ml/kg/min", note:"评级：极佳"},
-  {label:"短期训练负荷", value:"223", unit:"", note:"评级：低"},
-  {label:"HRV 状态", value:"56", unit:"ms", note:"状态：不平衡"},
-  {label:"累计爬升", value:totalElev, unit:"m", note:"10 次活动合计"}
+  {label:"最大摄氧量", value:latestVo2 != null ? latestVo2.toFixed(1) : "—", unit:"ml/kg/min", note:"评级：" + vo2Rating(latestVo2)},
+  {label:"短期训练负荷", value:"223", unit:"", note:"评级：低（页面快照）"},
+  {label:"HRV 状态", value:latestHrv != null ? Math.round(latestHrv) : "—", unit:"ms", note:latestHrv != null ? "最近一夜" : "暂无数据"},
+  {label:"累计爬升", value:totalElev, unit:"m", note:actCount + " 次活动合计"}
 ];
 document.getElementById("kpis").innerHTML = kpis.map(k =>
   '<div class="card kpi"><div class="label">'+k.label+'</div><div class="value">'+k.value+'<span class="unit">'+k.unit+'</span></div><div class="note">'+k.note+'</div></div>'
