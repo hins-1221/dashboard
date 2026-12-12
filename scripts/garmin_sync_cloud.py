@@ -142,7 +142,7 @@ def normalize_hrv(payload):
         if not isinstance(item, dict):
             continue
         day = first(item, "calendarDate", "date", "localDate")
-        val = number(first(item, "hrvValue", "lastNightHrv", "lastNightAVG", "avgHrv", "value"))
+        val = number(first(item, "lastNightAvg", "weeklyAvg", "hrvValue", "lastNightHrv", "avgHrv", "value"))
         if day and val is not None:
             out.append({"date": str(day)[:10], "value": round(val, 1)})
     return sorted(out, key=lambda x: x["date"])
@@ -175,18 +175,8 @@ def main():
     activities = [a for a in normalize_activities(acts_raw) if a["km"] is not None and a["sec"] is not None]
     vo2 = normalize_vo2(vo2_raw)
 
-    # Lightweight shape diagnostics (field names only, no values) to aid debugging.
-    def shape(payload):
-        if isinstance(payload, list):
-            return "list[%d] keys=%s" % (len(payload), list(payload[0].keys()) if payload and isinstance(payload[0], dict) else [])
-        if isinstance(payload, dict):
-            return "dict keys=%s" % list(payload.keys())
-        return type(payload).__name__
     hrv = normalize_hrv(hrv_raw)
-    # Diagnostic: HRV summary field names (no values) to verify mapping.
-    hs = hrv_raw.get("hrvSummaries") if isinstance(hrv_raw, dict) else None
-    if isinstance(hs, list) and hs and isinstance(hs[0], dict):
-        print("HRV_KEYS=%s" % list(hs[0].keys()))
+    print("SHAPE acts=%d vo2=%d hrv=%d" % (len(activities), len(vo2), len(hrv)))
     data = {
         "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "source": "garmin_personal_api",
