@@ -104,22 +104,27 @@ def normalize_vo2(payload):
         if isinstance(payload, dict) else []
     )
     out = []
+
+    def extract(entry):
+        """Return (date, value) from a VO2 day entry, handling nested sport objects."""
+        if not isinstance(entry, dict):
+            return None, None
+        day = first(entry, "calendarDate", "date", "localDate", "forDate")
+        val = number(first(entry, "vo2Max", "vo2max", "vo2MaxPreciseValue", "vo2MaxValue", "maxMet", "value"))
+        if day and val is not None:
+            return day, val
+        # Nested form: {"generic": {...}, "cycling": None}
+        for sport in ("generic", "running", "cycling"):
+            nested = entry.get(sport)
+            if isinstance(nested, dict):
+                nday = first(nested, "calendarDate", "date", "localDate", "forDate") or day
+                nval = number(first(nested, "vo2MaxPreciseValue", "vo2MaxValue", "vo2Max", "vo2max", "value", "maxMet"))
+                if nday and nval is not None:
+                    return nday, nval
+        return day, None
+
     for item in items:
-        if not isinstance(item, dict):
-            continue
-        day = first(item, "calendarDate", "date", "localDate", "forDate")
-        # Value can be a direct field or nested per-sport (generic/cycling/running).
-        val = number(first(item, "vo2Max", "vo2max", "vo2MaxValue", "maxMet", "value", "generic"))
-        if val is None:
-            for sport in ("generic", "running", "cycling"):
-                nested = item.get(sport)
-                if isinstance(nested, dict):
-                    val = number(first(nested, "vo2Max", "vo2max", "value", "maxMet"))
-                    if val is not None:
-                        break
-                elif isinstance(nested, (int, float)):
-                    val = number(nested)
-                    break
+        day, val = extract(item)
         if day and val is not None:
             out.append({"date": str(day)[:10], "value": round(val, 2)})
     return sorted(out, key=lambda x: x["date"])
@@ -159,15 +164,7 @@ def main():
         if isinstance(payload, dict):
             return "dict keys=%s" % list(payload.keys())
         return type(payload).__name__
-    print("SHAPE acts=%s" % shape(acts_raw))
-    print("SHAPE vo2=%s" % shape(vo2_raw))
-    print("SHAPE hrv=%s" % shape(hrv_raw))
-    # Deeper VO2 structure (field names/types of first two items, no full values).
-    if isinstance(vo2_raw, list):
-        for i, item in enumerate(vo2_raw[:2]):
-            if isinstance(item, dict):
-                detail = {k: (list(v.keys()) if isinstance(v, dict) else type(v).__name__) for k, v in item.items()}
-                print("VO2_ITEM[%d]=%s" % (i, detail))
+    print("SHAPE acts=%d vo2=%d hrv=%s" % (list_count(acts_raw), list_count(vo2_raw), shape(hrv_raw)))
     data = {
         "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "source": "garmin_personal_api",
