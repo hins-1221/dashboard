@@ -113,7 +113,7 @@
       padding: 26px 14px; text-align: center; font-size: 13px; color: var(--muted);
       background: #f8fafc; border: 1px dashed var(--border); border-radius: 10px;
     }
-    .track-box { width: 100%; overflow: hidden; }
+    .track-box { width: 100%; height: 380px; overflow: hidden; border-radius: 10px; background: #f0fdf4; }
     footer { margin-top: 30px; font-size: 12px; color: var(--muted); text-align: center; }
     @media (max-width: 640px) {
       header { padding: 22px 18px; }
@@ -122,6 +122,11 @@
     }
   </style>
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+  <!-- 腾讯地图 JavaScript GL JS：把下面的占位符替换为你在腾讯位置服务开放平台申请的 Key -->
+  <script>
+    window.TMAP_KEY = "请在腾讯位置服务开放平台申请自己的 Key 并替换此占位符";
+    document.write('<script src="https://map.qq.com/api/gljs?v=1.exp&key=' + encodeURIComponent(window.TMAP_KEY) + '"><\/script>');
+  </script>
   </head>
 <body>
   <header>
@@ -192,11 +197,12 @@
       </div>
       <div class="card chart-card">
         <h3>GPS 轨迹</h3>
-        <p class="sub">轨迹形状（经度/纬度等比投影）；<span id="trackMeta"></span></p>
+        <p class="sub"><span id="trackMode">腾讯地图底图</span> · <span id="trackMeta"></span></p>
         <div class="track-box" id="chartTrack"></div>
         <div class="legend">
           <span><i class="dot" style="background:#10b981"></i>起点</span>
           <span><i class="dot" style="background:#ef4444"></i>终点</span>
+          <span><i class="dot" style="background:#2563eb"></i>轨迹线</span>
         </div>
       </div>
     </div>
@@ -438,13 +444,19 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
 })();
 
 (function(){
-  // Activity detail: heart-rate curve + GPS track. Data comes from live.details.
+  // Activity detail: heart-rate curve + GPS track (Tencent Maps GL). Data comes from live.details.
   const details = (live && Array.isArray(live.details)) ? live.details.filter(d => d && d.id != null) : [];
   const select = document.getElementById("detailSelect");
   const hrBox = document.getElementById("chartHeartRate");
   const hrStats = document.getElementById("hrStats");
   const trackBox = document.getElementById("chartTrack");
   const trackMeta = document.getElementById("trackMeta");
+  const trackMode = document.getElementById("trackMode");
+
+  // 占位符未替换或 SDK 未加载时，自动回退到纯 SVG 轨迹图
+  const TMAP_KEY_READY = /^[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){5}$/.test(window.TMAP_KEY || "")
+                         && typeof window.TMap !== "undefined";
+  let map = null, trackLayer = null, markerLayer = null;
 
   function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
@@ -488,18 +500,124 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       '<span class="pill blue">'+hr.length+' 个采样点</span>';
   }
 
-  function renderTrack(d){
+  // Garmin FIT 输出 WGS-84，腾讯地图使用 GCJ-02；绘制前必须转换，否则轨迹整体偏移
+  function wgs84ToGcj02(lng, lat) {
+    const a = 6378245.0, ee = 0.00669342162296594323;
+    function outOfChina(lng, lat) {
+      return (lng < 72.004 || lng > 137.8347) || (lat < 0.8293 || lat > 55.8271);
+    }
+    function transformLat(x, y) {
+      let ret = -100.0 + 2.0*x + 3.0*y + 0.2*y*y + 0.1*x*y + 0.2*Math.sqrt(Math.abs(x));
+      ret += (20.0*Math.sin(6.0*x*Math.PI) + 20.0*Math.sin(2.0*x*Math.PI)) * 2.0 / 3.0;
+      ret += (20.0*Math.sin(y*Math.PI) + 40.0*Math.sin(y/3.0*Math.PI)) * 2.0 / 3.0;
+      ret += (160.0*Math.sin(y/12.0*Math.PI) + 320*Math.sin(y*Math.PI/30.0)) * 2.0 / 3.0;
+      return ret;
+    }
+    function transformLng(x, y) {
+      let ret = 300.0 + x + 2.0*y + 0.1*x*x + 0.1*x*y + 0.1*Math.sqrt(Math.abs(x));
+      ret += (20.0*Math.sin(6.0*x*Math.PI) + 20.0*Math.sin(2.0*x*Math.PI)) * 2.0 / 3.0;
+      ret += (20.0*Math.sin(x*Math.PI) + 40.0*Math.sin(x/3.0*Math.PI)) * 2.0 / 3.0;
+      ret += (150.0*Math.sin(x/12.0*Math.PI) + 300.0*Math.sin(x/30.0*Math.PI)) * 2.0 / 3.0;
+      return ret;
+    }
+    if (outOfChina(lng, lat)) return [lng, lat];
+    let dLat = transformLat(lng - 105.0, lat - 35.0);
+    let dLng = transformLng(lng - 105.0, lat - 35.0);
+    const radLat = lat / 180.0 * Math.PI;
+    let magic = Math.sin(radLat);
+    magic = 1 - ee * magic * magic;
+    const sqrtMagic = Math.sqrt(magic);
+    dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * Math.PI);
+    dLng = (dLng * 180.0) / (a / sqrtMagic * Math.cos(radLat) * Math.PI);
+    return [lng + dLng, lat + dLat];
+  }
+
+  function dotIcon(color) {
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>"
+              + "<circle cx='12' cy='12' r='9' fill='" + color + "' stroke='#ffffff' stroke-width='3'/></svg>";
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  function resetTrack() {
+    if (map) { try { map.destroy(); } catch (e) {} }
+    map = null; trackLayer = null; markerLayer = null;
+    trackBox.innerHTML = "";
+  }
+
+  function renderTrackWithMap(d) {
     const gps = Array.isArray(d.gps) ? d.gps : [];
     if (gps.length < 2) {
+      resetTrack();
       trackBox.innerHTML = '<div class="empty-note">该活动暂无 GPS 轨迹数据</div>';
       trackMeta.textContent = "";
       return;
     }
+    if (!map) {
+      try {
+        map = new TMap.Map("chartTrack", {
+          center: new TMap.LatLng(23.02, 113.12),
+          zoom: 13,
+          viewMode: "2D"
+        });
+      } catch (e) {
+        console.warn("腾讯地图初始化失败，回退到 SVG 轨迹", e);
+        map = null;
+        renderTrackSvg(d);
+        return;
+      }
+    }
+
+    const pts = gps.map(p => {
+      const c = wgs84ToGcj02(p[1], p[0]); // d.gps = [lat, lng]
+      return new TMap.LatLng(c[1], c[0]);
+    });
+    const bounds = new TMap.LatLngBounds();
+    pts.forEach(p => bounds.extend(p));
+
+    if (trackLayer) trackLayer.setMap(null);
+    trackLayer = new TMap.MultiPolyline({
+      map: map,
+      styles: {
+        route: new TMap.PolylineStyle({
+          color: "#2563EB", width: 5, borderWidth: 1,
+          borderColor: "#FFFFFF", lineCap: "round"
+        })
+      },
+      geometries: [{ id: "route", styleId: "route", paths: pts }]
+    });
+
+    if (markerLayer) markerLayer.setMap(null);
+    markerLayer = new TMap.MultiMarker({
+      map: map,
+      styles: {
+        start: new TMap.MarkerStyle({ width: 24, height: 24, anchor: { x: 12, y: 12 }, src: dotIcon("#10B981") }),
+        end:   new TMap.MarkerStyle({ width: 24, height: 24, anchor: { x: 12, y: 12 }, src: dotIcon("#EF4444") })
+      },
+      geometries: [
+        { id: "start", styleId: "start", position: pts[0] },
+        { id: "end", styleId: "end", position: pts[pts.length - 1] }
+      ]
+    });
+
+    try { map.fitBounds(bounds, { padding: 36 }); } catch (e) { console.warn("fitBounds failed", e); }
+    trackMode.textContent = "腾讯地图底图（WGS-84 → GCJ-02）";
+    trackMeta.textContent = gps.length + " 个轨迹点 · 腾讯地图";
+  }
+
+  function renderTrackSvg(d) {
+    const gps = Array.isArray(d.gps) ? d.gps : [];
+    if (gps.length < 2) {
+      resetTrack();
+      trackBox.innerHTML = '<div class="empty-note">该活动暂无 GPS 轨迹数据</div>';
+      trackMeta.textContent = "";
+      return;
+    }
+    resetTrack();
     const lats=gps.map(p=>p[0]), lons=gps.map(p=>p[1]);
     const minLat=Math.min.apply(null,lats), maxLat=Math.max.apply(null,lats);
     const minLon=Math.min.apply(null,lons), maxLon=Math.max.apply(null,lons);
     const midLat=(minLat+maxLat)/2;
-    const kx=Math.cos(midLat*Math.PI/180); // longitude correction so shape is not stretched
+    const kx=Math.cos(midLat*Math.PI/180);
     const w=(maxLon-minLon)*kx || 0.0001, h=(maxLat-minLat) || 0.0001;
     const W=620,H=380,P=26;
     const pw=W-2*P, ph=H-2*P;
@@ -514,7 +632,15 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     s+='<circle cx="'+b.x.toFixed(1)+'" cy="'+b.y.toFixed(1)+'" r="6" fill="#ef4444" stroke="#fff" stroke-width="2"/>';
     s+='</svg>';
     trackBox.innerHTML=s;
+    trackMode.textContent = "纯轨迹示意图（未配置地图 Key）";
     trackMeta.textContent = gps.length + ' 个轨迹点';
+  }
+
+  function renderTrack(d) {
+    if (TMAP_KEY_READY) {
+      try { renderTrackWithMap(d); return; } catch (e) { console.warn("腾讯地图渲染失败，回退到 SVG", e); }
+    }
+    renderTrackSvg(d);
   }
 
   function renderSelected(){
@@ -528,7 +654,10 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     select.innerHTML = '<option>暂无活动详情数据</option>';
     select.disabled = true;
     hrBox.innerHTML = '<div class="empty-note">尚无可用的心率/GPS 详情，待下次同步后自动显示</div>';
+    resetTrack();
     trackBox.innerHTML = '<div class="empty-note">尚无可用的心率/GPS 详情，待下次同步后自动显示</div>';
+    trackMode.textContent = TMAP_KEY_READY ? "腾讯地图底图" : "纯轨迹示意图（未配置地图 Key）";
+    trackMeta.textContent = "";
     return;
   }
   select.innerHTML = details.map((d,i)=>
