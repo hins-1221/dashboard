@@ -93,12 +93,29 @@
     .month-cal .mcell {
       position: relative; aspect-ratio: 1; border: 1px solid var(--border); border-radius: 5px;
       display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
-      font-variant-numeric: tabular-nums; color: var(--text);
+      font-variant-numeric: tabular-nums; color: var(--text); cursor: pointer; transition: transform .12s, box-shadow .12s;
     }
+    .month-cal .mcell:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(15,23,42,.15); z-index: 2; }
+    .month-cal .mcell.mactive { box-shadow: 0 0 0 2px var(--primary); z-index: 3; }
     .month-cal .mcell .mfill { position: absolute; inset: 0; border-radius: 4px; }
-    .month-cal .mcell .mnum { position: relative; }
+    .month-cal .mcell .mnum { position: relative; pointer-events: none; }
     .month-legend { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; color: var(--muted); }
     .month-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+    .day-popover {
+      display: none; position: fixed; z-index: 60; width: 258px; max-width: calc(100vw - 24px);
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      box-shadow: 0 10px 32px rgba(15,23,42,.22); padding: 14px 16px 12px; font-size: 13px;
+    }
+    .day-popover.open { display: block; }
+    .day-pop-close { position: absolute; top: 8px; right: 9px; border: none; background: transparent; font-size: 19px; color: var(--muted); cursor: pointer; line-height: 1; padding: 0 2px; }
+    .day-pop-close:hover { color: var(--text); }
+    .day-pop-title { font-weight: 700; font-size: 14px; margin-bottom: 8px; padding-right: 22px; }
+    .day-pop-total { color: var(--primary); font-weight: 700; font-size: 18px; margin-bottom: 8px; }
+    .day-pop-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+    .day-pop-row .dp-name { font-weight: 600; }
+    .day-pop-row .dp-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .day-pop-row .dp-km { font-weight: 700; white-space: nowrap; color: var(--primary); }
+    .day-pop-empty { color: var(--muted); }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
     th { color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; background: #f8fafc; }
@@ -258,7 +275,11 @@
       <span><i style="background:#2563eb;opacity:.35"></i>8-12 km</span>
       <span><i style="background:#2563eb;opacity:.55"></i>12-20 km</span>
       <span><i style="background:#2563eb;opacity:.8"></i>20 km+</span>
-      <span>格子内数字为日期，鼠标悬停查看当天里程；每月卡片右上角为月合计</span>
+      <span>点击任意日期查看当天跑量详情；格子内数字为日期，每月卡片右上角为月合计</span>
+    </div>
+    <div class="day-popover" id="dayPopover" role="dialog" aria-label="当天跑量详情">
+      <button class="day-pop-close" id="dayPopClose" aria-label="关闭">×</button>
+      <div id="dayPopContent"></div>
     </div>
 
     <div class="section-title">活动详情 · 心率曲线与 GPS 轨迹</div>
@@ -501,10 +522,11 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     gridEl.innerHTML = '<div class="card">暂无活动数据</div>';
     return;
   }
-  const dayKm = {};
+  const dayKm = {}, dayActs = {};
   activities.forEach(a => {
     if (!a.date) return;
     dayKm[a.date] = (dayKm[a.date] || 0) + (Number(a.km) || 0);
+    (dayActs[a.date] || (dayActs[a.date] = [])).push(a);
   });
   const byMonth = {};
   Object.keys(dayKm).forEach(ds => {
@@ -547,13 +569,61 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     mo.days.forEach(d => {
       const lv = level(d.km);
       const fill = lv < 0 ? "background:#f1f5f9" : "background:#2563eb;opacity:" + ops[lv];
-      g += '<div class="mcell" title="' + d.date + ' · ' + d.km.toFixed(1) + ' km">' +
+      g += '<div class="mcell" data-date="' + d.date + '" title="' + d.date + ' · ' + d.km.toFixed(1) + ' km（点击查看详情）">' +
            '<span class="mfill" style="' + fill + '"></span><span class="mnum">' + d.day + '</span></div>';
     });
     g += '</div>';
     return '<div class="card month-card"><div class="mhead"><span class="mtitle">' + mo.y + '年' + mo.m + '月</span>' +
            '<span class="mtotal">' + mo.total.toFixed(1) + ' km</span></div>' + g + '</div>';
   }).join("");
+
+  const pop = document.getElementById("dayPopover");
+  const popContent = document.getElementById("dayPopContent");
+  const popClose = document.getElementById("dayPopClose");
+  let activeCell = null;
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>\"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+  function closePop(){
+    pop.classList.remove("open");
+    if (activeCell) { activeCell.classList.remove("mactive"); activeCell = null; }
+  }
+  gridEl.addEventListener("click", function(ev){
+    const cell = ev.target.closest(".mcell[data-date]");
+    if (!cell) return;
+    const dateStr = cell.getAttribute("data-date");
+    const acts = dayActs[dateStr] || [];
+    const dayTotal = acts.reduce((s, a) => s + (Number(a.km) || 0), 0);
+    const parts = dateStr.split("-");
+    const wd = ["周日","周一","周二","周三","周四","周五","周六"];
+    const dow = wd[new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2])).getUTCDay()];
+    let html = '<div class="day-pop-title">' + (+parts[1]) + '月' + (+parts[2]) + '日 · ' + dow + '</div>';
+    if (!acts.length) {
+      html += '<div class="day-pop-total" style="color:var(--muted)">休息日</div><div class="day-pop-empty">当天没有跑步记录</div>';
+    } else {
+      html += '<div class="day-pop-total">' + dayTotal.toFixed(2) + ' km <span style="font-size:12px;color:var(--muted);font-weight:500">共 ' + acts.length + ' 次活动</span></div>';
+      acts.slice().sort((a,b)=>b.km-a.km).forEach(a => {
+        html += '<div class="day-pop-row"><div><div class="dp-name">' + esc(a.title || "未命名活动") + '</div>' +
+                '<div class="dp-meta">' + esc(a.pace || "—") + '/km · ' + esc(a.time || "") +
+                (a.kcal ? ' · ' + Number(a.kcal).toLocaleString() + ' kcal' : '') + '</div></div>' +
+                '<div class="dp-km">' + Number(a.km).toFixed(2) + ' km</div></div>';
+      });
+    }
+    popContent.innerHTML = html;
+    if (activeCell && activeCell !== cell) activeCell.classList.remove("mactive");
+    activeCell = cell;
+    cell.classList.add("mactive");
+    pop.classList.add("open");
+    const r = cell.getBoundingClientRect();
+    let left = r.left + r.width / 2 - 129;
+    let top = r.bottom + 8;
+    left = Math.max(10, Math.min(left, window.innerWidth - 268));
+    if (top + pop.offsetHeight > window.innerHeight - 10) top = r.top - pop.offsetHeight - 8;
+    pop.style.left = left + "px";
+    pop.style.top = Math.max(10, top) + "px";
+  });
+  popClose.addEventListener("click", closePop);
+  document.addEventListener("click", function(ev){
+    if (!pop.contains(ev.target) && !ev.target.closest(".mcell[data-date]")) closePop();
+  });
 })();
 
 (function(){
