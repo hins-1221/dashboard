@@ -130,6 +130,24 @@ def normalize_vo2(payload):
     return sorted(out, key=lambda x: x["date"])
 
 
+def normalize_hrv(payload):
+    """Extract nightly HRV values from the daily HRV response."""
+    summaries = []
+    if isinstance(payload, dict):
+        summaries = payload.get("hrvSummaries") or []
+    elif isinstance(payload, list):
+        summaries = payload
+    out = []
+    for item in summaries:
+        if not isinstance(item, dict):
+            continue
+        day = first(item, "calendarDate", "date", "localDate")
+        val = number(first(item, "hrvValue", "lastNightHrv", "lastNightAVG", "avgHrv", "value"))
+        if day and val is not None:
+            out.append({"date": str(day)[:10], "value": round(val, 1)})
+    return sorted(out, key=lambda x: x["date"])
+
+
 def list_count(payload):
     if isinstance(payload, list):
         return len(payload)
@@ -164,12 +182,17 @@ def main():
         if isinstance(payload, dict):
             return "dict keys=%s" % list(payload.keys())
         return type(payload).__name__
-    print("SHAPE acts=%d vo2=%d hrv=%s" % (list_count(acts_raw), list_count(vo2_raw), shape(hrv_raw)))
+    hrv = normalize_hrv(hrv_raw)
+    # Diagnostic: HRV summary field names (no values) to verify mapping.
+    hs = hrv_raw.get("hrvSummaries") if isinstance(hrv_raw, dict) else None
+    if isinstance(hs, list) and hs and isinstance(hs[0], dict):
+        print("HRV_KEYS=%s" % list(hs[0].keys()))
     data = {
         "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "source": "garmin_personal_api",
         "activities": activities,
         "vo2": vo2,
+        "hrv": hrv,
         "rawCounts": {
             "activities": list_count(acts_raw),
             "vo2": list_count(vo2_raw),
@@ -178,7 +201,7 @@ def main():
     }
     with open(OUT, "w", encoding="utf-8") as handle:
         handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
-    print("OK activities=%d vo2=%d" % (len(activities), len(vo2)))
+    print("OK activities=%d vo2=%d hrv=%d" % (len(activities), len(vo2), len(hrv)))
 
 
 if __name__ == "__main__":
