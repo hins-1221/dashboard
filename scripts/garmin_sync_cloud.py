@@ -4,10 +4,30 @@ import datetime as dt
 import io
 import json
 import os
+import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+
+
+def ensure_fitparse():
+    """Make fitparse available at runtime (works even without a workflow pip step)."""
+    try:
+        import fitparse  # noqa: F401
+        return True
+    except ImportError:
+        pass
+    try:
+        subprocess.check_call(
+            [sys.executable, "-m", "pip", "install", "--quiet", "fitparse"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120,
+        )
+        import fitparse  # noqa: F401
+        return True
+    except Exception:
+        return False
 
 BASE = "https://personal.connectapi.garmin.cn"
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
@@ -183,10 +203,9 @@ def sec_to_deg(v):
 
 def parse_fit(zip_bytes):
     """Return (hr, gps, status) parsed from a Garmin activity FIT-in-ZIP file."""
-    try:
-        from fitparse import FitFile
-    except ImportError:
+    if not ensure_fitparse():
         return [], [], "fitparse_missing"
+    from fitparse import FitFile
     try:
         z = zipfile.ZipFile(io.BytesIO(zip_bytes))
     except Exception as exc:
