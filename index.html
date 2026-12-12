@@ -91,6 +91,29 @@
     .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); margin-top: 8px; }
     .legend span { display: inline-flex; align-items: center; gap: 5px; }
     .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .detail-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+      margin: 0 0 14px; padding: 12px 14px; border-radius: 12px;
+      background: #f8fafc; border: 1px solid var(--border);
+    }
+    .detail-toolbar label { font-size: 13px; color: var(--muted); }
+    .detail-toolbar select {
+      flex: 1 1 300px; min-width: 220px; padding: 9px 12px; font-size: 14px;
+      border: 1px solid var(--border); border-radius: 9px; background: #fff; color: var(--text);
+      font-family: inherit; cursor: pointer;
+    }
+    .detail-toolbar select:focus { outline: 2px solid #bfdbfe; border-color: var(--primary); }
+    .hr-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .hr-stats .pill {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: #fef2f2; color: #b91c1c;
+    }
+    .hr-stats .pill.blue { background: #eff6ff; color: #1d4ed8; }
+    .empty-note {
+      padding: 26px 14px; text-align: center; font-size: 13px; color: var(--muted);
+      background: #f8fafc; border: 1px dashed var(--border); border-radius: 10px;
+    }
+    .track-box { width: 100%; overflow: hidden; }
     footer { margin-top: 30px; font-size: 12px; color: var(--muted); text-align: center; }
     @media (max-width: 640px) {
       header { padding: 22px 18px; }
@@ -152,6 +175,29 @@
         <h3>热量消耗</h3>
         <p class="sub">按活动统计，单位：千卡</p>
         <div class="chart-box" id="chartCalories"></div>
+      </div>
+    </div>
+
+    <div class="section-title">活动详情 · 心率曲线与 GPS 轨迹</div>
+    <div class="detail-toolbar">
+      <label for="detailSelect">选择活动</label>
+      <select id="detailSelect"></select>
+    </div>
+    <div class="chart-grid">
+      <div class="card chart-card">
+        <h3>心率曲线</h3>
+        <p class="sub">按运动时间展开，单位：次/分（bpm）</p>
+        <div class="chart-box" id="chartHeartRate"></div>
+        <div class="hr-stats" id="hrStats"></div>
+      </div>
+      <div class="card chart-card">
+        <h3>GPS 轨迹</h3>
+        <p class="sub">轨迹形状（经度/纬度等比投影）；<span id="trackMeta"></span></p>
+        <div class="track-box" id="chartTrack"></div>
+        <div class="legend">
+          <span><i class="dot" style="background:#10b981"></i>起点</span>
+          <span><i class="dot" style="background:#ef4444"></i>终点</span>
+        </div>
       </div>
     </div>
 
@@ -389,6 +435,107 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     });
   });
   render();
+})();
+
+(function(){
+  // Activity detail: heart-rate curve + GPS track. Data comes from live.details.
+  const details = (live && Array.isArray(live.details)) ? live.details.filter(d => d && d.id != null) : [];
+  const select = document.getElementById("detailSelect");
+  const hrBox = document.getElementById("chartHeartRate");
+  const hrStats = document.getElementById("hrStats");
+  const trackBox = document.getElementById("chartTrack");
+  const trackMeta = document.getElementById("trackMeta");
+
+  function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+  function renderHeartRate(d){
+    const hr = Array.isArray(d.hr) ? d.hr : [];
+    if (hr.length < 2) {
+      hrBox.innerHTML = '<div class="empty-note">该活动暂无心率曲线数据</div>';
+      hrStats.innerHTML = "";
+      return;
+    }
+    const W=620,H=260,L=50,R=18,T=22,B=44;
+    const pw=W-L-R, ph=H-T-B;
+    const vals = hr.map(p=>p[1]);
+    const maxT = Math.max.apply(null, hr.map(p=>p[0])) || 1;
+    let vmin = Math.min.apply(null, vals), vmax = Math.max.apply(null, vals);
+    const pad = Math.max(4, (vmax-vmin)*0.12); vmin = Math.floor(vmin-pad); vmax = Math.ceil(vmax+pad);
+    const rng = (vmax-vmin)||1;
+    const pts = hr.map(p=>({ x: L + pw*p[0]/maxT, y: T + ph - (p[1]-vmin)/rng*ph }));
+    let s='<svg viewBox="0 0 '+W+' '+H+'" role="img">';
+    for(let i=0;i<=4;i++){
+      const y=T+ph-ph*i/4, v=vmin+rng*i/4;
+      s+='<line x1="'+L+'" y1="'+y+'" x2="'+(W-R)+'" y2="'+y+'" stroke="#e5e7eb" stroke-width="1"/>';
+      s+='<text x="'+(L-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="11" fill="#6b7280">'+v.toFixed(0)+'</text>';
+    }
+    const area='M '+pts[0].x+' '+(T+ph)+' '+pts.map(p=>'L '+p.x+' '+p.y).join(' ')+' L '+pts[pts.length-1].x+' '+(T+ph)+' Z';
+    s+='<path d="'+area+'" fill="#fee2e2" opacity="0.7"/>';
+    const line=pts.map((p,i)=>(i?'L ':'M ')+p.x+' '+p.y).join(' ');
+    s+='<path d="'+line+'" fill="none" stroke="#ef4444" stroke-width="2"/>';
+    for(let i=0;i<=4;i++){
+      const x=L+pw*i/4, m=(maxT*i/4)/60;
+      s+='<text x="'+x+'" y="'+(H-24)+'" text-anchor="middle" font-size="11" fill="#6b7280">'+m.toFixed(0)+'</text>';
+    }
+    s+='<text x="'+(W-R)+'" y="'+(H-6)+'" text-anchor="end" font-size="11" fill="#6b7280">分钟</text>';
+    s+='</svg>';
+    hrBox.innerHTML=s;
+    const avg=vals.reduce((a,b)=>a+b,0)/vals.length, mx=Math.max.apply(null, vals), mn=Math.min.apply(null, vals);
+    hrStats.innerHTML =
+      '<span class="pill">平均 '+avg.toFixed(0)+' bpm</span>'+
+      '<span class="pill">最高 '+mx+'</span>'+
+      '<span class="pill blue">最低 '+mn+'</span>'+
+      '<span class="pill blue">'+hr.length+' 个采样点</span>';
+  }
+
+  function renderTrack(d){
+    const gps = Array.isArray(d.gps) ? d.gps : [];
+    if (gps.length < 2) {
+      trackBox.innerHTML = '<div class="empty-note">该活动暂无 GPS 轨迹数据</div>';
+      trackMeta.textContent = "";
+      return;
+    }
+    const lats=gps.map(p=>p[0]), lons=gps.map(p=>p[1]);
+    const minLat=Math.min.apply(null,lats), maxLat=Math.max.apply(null,lats);
+    const minLon=Math.min.apply(null,lons), maxLon=Math.max.apply(null,lons);
+    const midLat=(minLat+maxLat)/2;
+    const kx=Math.cos(midLat*Math.PI/180); // longitude correction so shape is not stretched
+    const w=(maxLon-minLon)*kx || 0.0001, h=(maxLat-minLat) || 0.0001;
+    const W=620,H=380,P=26;
+    const pw=W-2*P, ph=H-2*P;
+    const sc=Math.min(pw/w, ph/h);
+    const ox=(W-w*sc)/2, oy=(H-h*sc)/2;
+    const pts=gps.map(p=>({ x: ox+(p[1]-minLon)*kx*sc, y: oy+(maxLat-p[0])*sc }));
+    const path=pts.map((p,i)=>(i?'L ':'M ')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ');
+    let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" style="background:#f0fdf4;border-radius:10px">';
+    s+='<path d="'+path+'" fill="none" stroke="#2563eb" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>';
+    const a=pts[0], b=pts[pts.length-1];
+    s+='<circle cx="'+a.x.toFixed(1)+'" cy="'+a.y.toFixed(1)+'" r="6" fill="#10b981" stroke="#fff" stroke-width="2"/>';
+    s+='<circle cx="'+b.x.toFixed(1)+'" cy="'+b.y.toFixed(1)+'" r="6" fill="#ef4444" stroke="#fff" stroke-width="2"/>';
+    s+='</svg>';
+    trackBox.innerHTML=s;
+    trackMeta.textContent = gps.length + ' 个轨迹点';
+  }
+
+  function renderSelected(){
+    const d = details[Number(select.value)];
+    if (!d) return;
+    renderHeartRate(d);
+    renderTrack(d);
+  }
+
+  if (!details.length) {
+    select.innerHTML = '<option>暂无活动详情数据</option>';
+    select.disabled = true;
+    hrBox.innerHTML = '<div class="empty-note">尚无可用的心率/GPS 详情，待下次同步后自动显示</div>';
+    trackBox.innerHTML = '<div class="empty-note">尚无可用的心率/GPS 详情，待下次同步后自动显示</div>';
+    return;
+  }
+  select.innerHTML = details.map((d,i)=>
+    '<option value="'+i+'">'+esc(d.date||'')+' · '+esc(d.title||'活动')+(d.km!=null?' · '+d.km+' km':'')+'</option>'
+  ).join("");
+  select.addEventListener("change", renderSelected);
+  renderSelected();
 })();
 </script>
 </body>
