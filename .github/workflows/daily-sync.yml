@@ -1,0 +1,38 @@
+name: Daily Garmin Sync
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Sync Garmin data
+        env:
+          GARMIN_KEY: ${{ secrets.GARMIN_KEY }}
+        run: python scripts/garmin_sync_cloud.py
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add garmin_dashboard_data.js
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: daily Garmin data sync"
+            git push
+          else
+            echo "No data changes to commit."
+          fi
