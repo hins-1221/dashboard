@@ -13,17 +13,17 @@ OUT = "garmin_dashboard_data.js"
 
 
 def get_token(key):
+    # Official Personal API: POST with Accept: */* and Authorization: ApiKey <key>.
+    # The token endpoint returns a plain-text JWT (not JSON).
     req = urllib.request.Request(
         BASE + TOKEN_PATH,
-        data=b"",
         method="POST",
-        headers={"Authorization": "ApiKey " + key, "Accept": "application/json"},
+        headers={"Accept": "*/*", "Authorization": "ApiKey " + key},
     )
     with urllib.request.urlopen(req, timeout=30) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    token = payload.get("accessToken") or payload.get("access_token") or payload.get("token")
-    if not token:
-        raise ValueError("token missing in response")
+        token = response.read().decode("utf-8").strip()
+    if not token or "." not in token:
+        raise ValueError("token endpoint did not return a JWT")
     return token
 
 
