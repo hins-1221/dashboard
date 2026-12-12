@@ -55,6 +55,20 @@ def number(value):
         return None
 
 
+def duration_seconds(item):
+    """Garmin Personal API 'duration' is in seconds; *Ms fields are milliseconds."""
+    for key in ("durationMs", "elapsedDurationMs", "movingDurationMs"):
+        value = number(item.get(key))
+        if value is not None:
+            return round(value / 1000)
+    for key in ("duration", "elapsedDuration", "movingDuration"):
+        value = number(item.get(key))
+        if value is not None:
+            # Guard against a ms value arriving in a seconds-named field.
+            return round(value / 1000) if value > 100000 else round(value)
+    return None
+
+
 def normalize_activities(payload):
     items = payload if isinstance(payload, list) else (
         payload.get("activities") or payload.get("activityList") or payload.get("results") or []
@@ -66,15 +80,17 @@ def normalize_activities(payload):
             continue
         start = first(item, "startTimeLocal", "startTime", "startDateLocal", "startDate")
         dist = number(first(item, "distance", "distanceMeters", "totalDistance"))
-        dur = number(first(item, "duration", "durationMs", "elapsedDuration"))
+        dur = duration_seconds(item)
         speed = number(first(item, "averageSpeed", "avgSpeed"))
         pace = round(1000 / speed) if speed and speed > 0 else None
+        if pace is None and dur and dist and dist > 0:
+            pace = round(dur / (dist / 1000))
         out.append({
             "id": first(item, "activityId", "id"),
             "date": str(start)[:10] if start else None,
             "title": first(item, "activityName", "activityNameLocalized", "description", "name") or "未命名活动",
             "km": round(dist / 1000, 2) if dist is not None else None,
-            "sec": round(dur / 1000) if dur is not None else None,
+            "sec": dur,
             "paceSec": pace,
             "elev": number(first(item, "elevationGain", "totalElevationGain", "gain")),
             "kcal": number(first(item, "calories", "kcalConsumed", "totalCalories")),
@@ -124,6 +140,17 @@ def main():
 
     activities = [a for a in normalize_activities(acts_raw) if a["km"] is not None and a["sec"] is not None]
     vo2 = normalize_vo2(vo2_raw)
+
+    # Lightweight shape diagnostics (field names only, no values) to aid debugging.
+    def shape(payload):
+        if isinstance(payload, list):
+            return "list[%d] keys=%s" % (len(payload), list(payload[0].keys()) if payload and isinstance(payload[0], dict) else [])
+        if isinstance(payload, dict):
+            return "dict keys=%s" % list(payload.keys())
+        return type(payload).__name__
+    print("SHAPE acts=%s" % shape(acts_raw))
+    print("SHAPE vo2=%s" % shape(vo2_raw))
+    print("SHAPE hrv=%s" % shape(hrv_raw))
     data = {
         "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "source": "garmin_personal_api",
