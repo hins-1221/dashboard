@@ -177,6 +177,28 @@
     }
     .modal-close:hover { background: rgba(255,255,255,.3); }
     .modal-body { padding: 20px 24px 26px; }
+    .modal-actions { display: flex; gap: 8px; flex: none; }
+    .modal-act {
+      background: rgba(255,255,255,.15); border: 0; color: #fff; cursor: pointer;
+      height: 34px; padding: 0 12px; border-radius: 9px; font-size: 13px; line-height: 1;
+    }
+    .modal-act:hover { background: rgba(255,255,255,.3); }
+    .modal-panel.collapsed { max-height: none; overflow: visible; }
+    .modal-panel.collapsed .modal-body { display: none; }
+    .date-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .date-filter .flabel { font-size: 13px; color: var(--muted); margin-right: 2px; }
+    .date-filter button {
+      border: 1px solid var(--border); background: #fff; color: var(--text); cursor: pointer;
+      padding: 6px 13px; border-radius: 8px; font-size: 13px;
+    }
+    .date-filter button:hover { border-color: var(--primary); color: var(--primary); }
+    .date-filter button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .date-filter input[type="date"] {
+      border: 1px solid var(--border); background: #fff; color: var(--text);
+      padding: 5px 8px; border-radius: 8px; font-size: 13px;
+    }
+    .date-filter .fcount { font-size: 12px; color: var(--muted); margin-left: 4px; }
+    .no-rows { text-align: center; color: var(--muted); padding: 26px 10px; font-size: 13px; }
     .modal-kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); margin-bottom: 22px; }
     .modal-kpi { background: #f8fafc; border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px; }
     .modal-kpi .lab { font-size: 12px; color: var(--muted); }
@@ -279,6 +301,7 @@
     </div>
     <div class="day-popover" id="dayPopover" role="dialog" aria-label="当天跑量详情">
       <button class="day-pop-close" id="dayPopClose" aria-label="关闭">×</button>
+      <div id="dayPopToggle" style="cursor:pointer;font-weight:700;font-size:14px;padding-right:22px;display:flex;align-items:center;gap:6px;" title="点击折叠或展开"><span id="dayPopCaret" style="font-size:11px">▾</span><span id="dayPopTitle"></span></div>
       <div id="dayPopContent"></div>
     </div>
 
@@ -307,6 +330,18 @@
     </div>
 
     <div class="section-title">活动明细</div>
+    <div class="date-filter" id="dateFilter">
+      <span class="flabel">日期筛选</span>
+      <button type="button" data-range="all" class="active">全部</button>
+      <button type="button" data-range="7">近 7 天</button>
+      <button type="button" data-range="30">近 30 天</button>
+      <button type="button" data-range="90">近 90 天</button>
+      <button type="button" data-range="custom">自定义</button>
+      <input type="date" id="filterFrom" aria-label="开始日期" />
+      <span style="color:var(--muted);font-size:13px">至</span>
+      <input type="date" id="filterTo" aria-label="结束日期" />
+      <span class="fcount" id="filterCount"></span>
+    </div>
     <div class="card" style="overflow-x:auto;">
       <table id="activityTable">
         <thead>
@@ -336,7 +371,10 @@
         <h2 id="modalTitle">活动详情</h2>
         <p id="modalSubtitle">加载中…</p>
       </div>
-      <button class="modal-close" id="modalClose" aria-label="关闭">×</button>
+      <div class="modal-actions">
+        <button class="modal-act" id="modalCollapse" aria-label="收起或展开详情">收起</button>
+        <button class="modal-close" id="modalClose" aria-label="关闭">×</button>
+      </div>
     </div>
     <div class="modal-body" id="modalBody"></div>
   </div>
@@ -580,7 +618,16 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
   const pop = document.getElementById("dayPopover");
   const popContent = document.getElementById("dayPopContent");
   const popClose = document.getElementById("dayPopClose");
+  const popToggle = document.getElementById("dayPopToggle");
+  const popTitle = document.getElementById("dayPopTitle");
+  const popCaret = document.getElementById("dayPopCaret");
   let activeCell = null;
+  let popCollapsed = false;
+  function setPopCollapsed(v){
+    popCollapsed = v;
+    popContent.style.display = v ? "none" : "";
+    if (popCaret) popCaret.textContent = v ? "▸" : "▾";
+  }
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>\"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
   function closePop(){
     pop.classList.remove("open");
@@ -595,11 +642,12 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     const parts = dateStr.split("-");
     const wd = ["周日","周一","周二","周三","周四","周五","周六"];
     const dow = wd[new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2])).getUTCDay()];
-    let html = '<div class="day-pop-title">' + (+parts[1]) + '月' + (+parts[2]) + '日 · ' + dow + '</div>';
+    if (popTitle) popTitle.textContent = (+parts[1]) + '月' + (+parts[2]) + '日 · ' + dow;
+    let html = '';
     if (!acts.length) {
-      html += '<div class="day-pop-total" style="color:var(--muted)">休息日</div><div class="day-pop-empty">当天没有跑步记录</div>';
+      html += '<div class="day-pop-total" style="color:var(--muted);margin-top:8px">休息日</div><div class="day-pop-empty">当天没有跑步记录</div>';
     } else {
-      html += '<div class="day-pop-total">' + dayTotal.toFixed(2) + ' km <span style="font-size:12px;color:var(--muted);font-weight:500">共 ' + acts.length + ' 次活动</span></div>';
+      html += '<div class="day-pop-total" style="margin-top:8px">' + dayTotal.toFixed(2) + ' km <span style="font-size:12px;color:var(--muted);font-weight:500">共 ' + acts.length + ' 次活动</span></div>';
       acts.slice().sort((a,b)=>b.km-a.km).forEach(a => {
         html += '<div class="day-pop-row"><div><div class="dp-name">' + esc(a.title || "未命名活动") + '</div>' +
                 '<div class="dp-meta">' + esc(a.pace || "—") + '/km · ' + esc(a.time || "") +
@@ -608,6 +656,7 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       });
     }
     popContent.innerHTML = html;
+    setPopCollapsed(false);
     if (activeCell && activeCell !== cell) activeCell.classList.remove("mactive");
     activeCell = cell;
     cell.classList.add("mactive");
@@ -621,6 +670,7 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     pop.style.top = Math.max(10, top) + "px";
   });
   popClose.addEventListener("click", closePop);
+  if (popToggle) popToggle.addEventListener("click", function(){ setPopCollapsed(!popCollapsed); });
   document.addEventListener("click", function(ev){
     if (!pop.contains(ev.target) && !ev.target.closest(".mcell[data-date]")) closePop();
   });
@@ -646,13 +696,46 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
 
 (function(){
   const tbody = document.querySelector("#activityTable tbody");
-  let sortKey="date", sortDir=-1;
+  const filterBar = document.getElementById("dateFilter");
+  const countEl = document.getElementById("filterCount");
+  const fromEl = document.getElementById("filterFrom");
+  const toEl = document.getElementById("filterTo");
+  let sortKey="date", sortDir=-1, range="all";
+
+  function latestDate(){
+    let max="";
+    activities.forEach(a=>{ if (a.date && a.date > max) max = a.date; });
+    return max;
+  }
+  function inRange(a){
+    const ds = a.date || "";
+    if (!ds) return false;
+    if (range === "all") return true;
+    if (range === "custom") {
+      const from = fromEl.value, to = toEl.value;
+      if (from && ds < from) return false;
+      if (to && ds > to) return false;
+      return true;
+    }
+    const n = parseInt(range, 10);
+    const latest = latestDate();
+    if (!latest) return true;
+    const cutoff = new Date(Date.UTC(+latest.slice(0,4), +latest.slice(5,7)-1, +latest.slice(8,10)));
+    cutoff.setUTCDate(cutoff.getUTCDate() - (n - 1));
+    const cut = cutoff.toISOString().slice(0,10);
+    return ds >= cut && ds <= latest;
+  }
   function render() {
-    const rows = activities.slice().sort((a,b)=>{
+    const rows = activities.filter(inRange).sort((a,b)=>{
       let va=a[sortKey], vb=b[sortKey];
       if (typeof va==="string") return va.localeCompare(vb)*sortDir;
       return (va-vb)*sortDir;
     });
+    if (countEl) countEl.textContent = "显示 " + rows.length + " / " + activities.length + " 次活动";
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="no-rows">该日期范围内没有活动</td></tr>';
+      return;
+    }
     tbody.innerHTML = rows.map(a=>
       '<tr data-id="'+(a.id!=null?a.id:"")+'" title="点击查看活动详情">'+
       '<td>'+a.date+'</td><td><span class="tag">'+a.title+'</span></td>'+
@@ -667,6 +750,27 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       render();
     });
   });
+  if (filterBar) {
+    filterBar.addEventListener("click", function(e){
+      const btn = e.target.closest("button[data-range]");
+      if (!btn) return;
+      range = btn.dataset.range;
+      filterBar.querySelectorAll("button[data-range]").forEach(b=>b.classList.toggle("active", b===btn));
+      if (range === "custom") {
+        if (!fromEl.value || !toEl.value) {
+          const latest = latestDate();
+          if (!toEl.value && latest) toEl.value = latest;
+          if (!fromEl.value && latest) {
+            const d = new Date(Date.UTC(+latest.slice(0,4), +latest.slice(5,7)-1, +latest.slice(8,10)));
+            d.setUTCDate(d.getUTCDate() - 29);
+            fromEl.value = d.toISOString().slice(0,10);
+          }
+        }
+      }
+      render();
+    });
+    [fromEl, toEl].forEach(el=>{ if (el) el.addEventListener("change", ()=>{ range="custom"; filterBar.querySelectorAll("button[data-range]").forEach(b=>b.classList.toggle("active", b.dataset.range==="custom")); render(); }); });
+  }
   render();
 })();
 
@@ -901,6 +1005,7 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
   const subEl = document.getElementById("modalSubtitle");
   const bodyEl = document.getElementById("modalBody");
   const closeBtn = document.getElementById("modalClose");
+  const collapseBtn = document.getElementById("modalCollapse");
   const tbody = document.querySelector("#activityTable tbody");
   if (!mask || !tbody) return;
 
@@ -1046,6 +1151,9 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       +'</div>';
     bodyEl.innerHTML = html;
     bodyEl.scrollTop = 0;
+    const panel = mask.querySelector(".modal-panel");
+    if (panel) panel.classList.remove("collapsed");
+    if (collapseBtn) collapseBtn.textContent = "收起";
     mask.classList.add("open");
     drawMap(d);
   }
@@ -1057,6 +1165,12 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     if (!tr) return;
     const id = tr.getAttribute("data-id");
     if (id) openDetail(id);
+  });
+  if (collapseBtn) collapseBtn.addEventListener("click", function(){
+    const panel = mask.querySelector(".modal-panel");
+    if (!panel) return;
+    const collapsed = panel.classList.toggle("collapsed");
+    collapseBtn.textContent = collapsed ? "展开" : "收起";
   });
   closeBtn.addEventListener("click", closeDetail);
   mask.addEventListener("click", function(e){ if (e.target === mask) closeDetail(); });
