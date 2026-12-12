@@ -78,6 +78,27 @@
     .chart-card .sub { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
     .chart-box { width: 100%; overflow-x: auto; }
     svg { display: block; width: 100%; height: auto; }
+    .month-summary { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 16px; }
+    .month-summary .mcard { background: #f8fafc; border-radius: 10px; padding: 14px 16px; }
+    .month-summary .mlabel { color: var(--muted); font-size: 13px; }
+    .month-summary .mvalue { font-size: 24px; font-weight: 750; margin-top: 4px; letter-spacing: -.5px; }
+    .month-summary .mvalue small { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 3px; }
+    .month-grid { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .month-card { padding: 16px; }
+    .month-card .mhead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+    .month-card .mtitle { font-size: 15px; font-weight: 700; }
+    .month-card .mtotal { font-size: 13px; color: var(--primary); font-weight: 600; }
+    .month-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .month-cal .wdow { font-size: 11px; color: var(--muted); text-align: center; line-height: 20px; }
+    .month-cal .mcell {
+      position: relative; aspect-ratio: 1; border: 1px solid var(--border); border-radius: 5px;
+      display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
+      font-variant-numeric: tabular-nums; color: var(--text);
+    }
+    .month-cal .mcell .mfill { position: absolute; inset: 0; border-radius: 4px; }
+    .month-cal .mcell .mnum { position: relative; }
+    .month-legend { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; color: var(--muted); }
+    .month-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
     th { color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; background: #f8fafc; }
@@ -163,6 +184,7 @@
       header { padding: 22px 18px; }
       .wrap { padding: 18px 12px 40px; }
       .chart-grid { grid-template-columns: 1fr; }
+      .month-grid { grid-template-columns: 1fr; }
     }
   </style>
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
@@ -225,6 +247,18 @@
         <p class="sub">按活动统计，单位：千卡</p>
         <div class="chart-box" id="chartCalories"></div>
       </div>
+    </div>
+
+    <div class="section-title">每月跑量日历</div>
+    <div class="month-summary" id="monthSummary"></div>
+    <div class="month-grid" id="monthGrid"></div>
+    <div class="month-legend">
+      <span><i style="background:#f1f5f9;border:1px solid var(--border)"></i>休息</span>
+      <span><i style="background:#2563eb;opacity:.18"></i>0-8 km</span>
+      <span><i style="background:#2563eb;opacity:.35"></i>8-12 km</span>
+      <span><i style="background:#2563eb;opacity:.55"></i>12-20 km</span>
+      <span><i style="background:#2563eb;opacity:.8"></i>20 km+</span>
+      <span>格子内数字为日期，鼠标悬停查看当天里程；每月卡片右上角为月合计</span>
     </div>
 
     <div class="section-title">活动详情 · 心率曲线与 GPS 轨迹</div>
@@ -458,6 +492,69 @@ svgLine("chartCumulative", asc.map(a=>a.date.slice(5)), cumValues, {color:"#0891
 svgLine("chartPace", asc.map(a=>a.date.slice(5)), asc.map(a=>a.paceSec/60), {color:"#7c3aed", unit:" 分/km", dec:2, min:4.0, max:5.2});
 svgLine("chartVo2", vo2Labels, vo2Values, {color:"#10b981", area:true, areaColor:"#d1fae5", unit:" ml/kg/min", dec:1, min:55, max:62});
 svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:"#f59e0b", unit:" kcal", dec:0, max:2800});
+
+(function renderMonthlyCalendar(){
+  const summaryEl = document.getElementById("monthSummary");
+  const gridEl = document.getElementById("monthGrid");
+  if (!summaryEl || !gridEl) return;
+  if (!activities.length) {
+    gridEl.innerHTML = '<div class="card">暂无活动数据</div>';
+    return;
+  }
+  const dayKm = {};
+  activities.forEach(a => {
+    if (!a.date) return;
+    dayKm[a.date] = (dayKm[a.date] || 0) + (Number(a.km) || 0);
+  });
+  const byMonth = {};
+  Object.keys(dayKm).forEach(ds => {
+    const ym = ds.slice(0, 7);
+    (byMonth[ym] || (byMonth[ym] = {}))[ds] = dayKm[ds];
+  });
+  const months = Object.keys(byMonth).sort().map(ym => {
+    const parts = ym.split("-");
+    const y = +parts[0], m = +parts[1];
+    const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const firstDow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+    const days = [];
+    for (let dd = 1; dd <= dim; dd++) {
+      const key = ym + "-" + String(dd).padStart(2, "0");
+      days.push({ day: dd, km: Math.round((byMonth[ym][key] || 0) * 10) / 10, date: key });
+    }
+    const total = days.reduce((s, d) => s + d.km, 0);
+    return { ym, y, m, firstDow, days, total: Math.round(total * 10) / 10, runDays: days.filter(d => d.km > 0).length };
+  });
+  const grand = months.reduce((s, m) => s + m.total, 0);
+  const maxMonth = months.reduce((a, m) => (m.total > a.total ? m : a), months[0]);
+  const runDays = months.reduce((s, m) => s + m.runDays, 0);
+  const summary = [
+    { label: "总跑量", value: grand.toFixed(1), unit: "km" },
+    { label: "月均跑量", value: (grand / months.length).toFixed(1), unit: "km" },
+    { label: "最高月", value: maxMonth.total.toFixed(1), unit: "km", note: maxMonth.m + " 月" },
+    { label: "跑步天数", value: runDays, unit: "天" }
+  ];
+  summaryEl.innerHTML = summary.map(k =>
+    '<div class="mcard"><div class="mlabel">' + k.label + '</div><div class="mvalue">' + k.value +
+    '<small>' + k.unit + (k.note ? " · " + k.note : "") + '</small></div></div>'
+  ).join("");
+  const level = km => (km <= 0 ? -1 : km <= 8 ? 0 : km <= 12 ? 1 : km <= 20 ? 2 : 3);
+  const ops = ["0.18", "0.35", "0.55", "0.8"];
+  const dows = ["一", "二", "三", "四", "五", "六", "日"];
+  gridEl.innerHTML = months.map(mo => {
+    let g = '<div class="month-cal">';
+    dows.forEach(w => { g += '<div class="wdow">' + w + '</div>'; });
+    for (let i = 0; i < mo.firstDow; i++) g += '<div></div>';
+    mo.days.forEach(d => {
+      const lv = level(d.km);
+      const fill = lv < 0 ? "background:#f1f5f9" : "background:#2563eb;opacity:" + ops[lv];
+      g += '<div class="mcell" title="' + d.date + ' · ' + d.km.toFixed(1) + ' km">' +
+           '<span class="mfill" style="' + fill + '"></span><span class="mnum">' + d.day + '</span></div>';
+    });
+    g += '</div>';
+    return '<div class="card month-card"><div class="mhead"><span class="mtitle">' + mo.y + '年' + mo.m + '月</span>' +
+           '<span class="mtotal">' + mo.total.toFixed(1) + ' km</span></div>' + g + '</div>';
+  }).join("");
+})();
 
 (function(){
   const W=620,H=110,L=10,R=10,T=34,B=30;
