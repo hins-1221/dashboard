@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Garmin Personal API sync for GitHub Actions. Reads key from GARMIN_KEY env var."""
 import datetime as dt
+import io
 import json
 import os
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 
 BASE = "https://personal.connectapi.garmin.cn"
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 OUT = "garmin_dashboard_data.js"
+DETAIL_LIMIT = 8       # number of recent activities enriched with HR/GPS
+MAX_POINTS = 260       # downsample cap per HR/GPS series (keeps data file small)
 
 
 def get_token(key):
@@ -37,6 +41,15 @@ def api_get(path, token, params=None):
     )
     with urllib.request.urlopen(req, timeout=45) as response:
         return json.loads(response.read().decode("utf-8"))
+
+
+def api_get_bytes(path, token, accept="*/*"):
+    req = urllib.request.Request(
+        BASE + path,
+        headers={"Authorization": "Bearer " + token, "Accept": accept},
+    )
+    with urllib.request.urlopen(req, timeout=60) as response:
+        return response.read()
 
 
 def first(mapping, *keys):
@@ -106,14 +119,12 @@ def normalize_vo2(payload):
     out = []
 
     def extract(entry):
-        """Return (date, value) from a VO2 day entry, handling nested sport objects."""
         if not isinstance(entry, dict):
             return None, None
         day = first(entry, "calendarDate", "date", "localDate", "forDate")
         val = number(first(entry, "vo2Max", "vo2max", "vo2MaxPreciseValue", "vo2MaxValue", "maxMet", "value"))
         if day and val is not None:
             return day, val
-        # Nested form: {"generic": {...}, "cycling": None}
         for sport in ("generic", "running", "cycling"):
             nested = entry.get(sport)
             if isinstance(nested, dict):
@@ -131,7 +142,6 @@ def normalize_vo2(payload):
 
 
 def normalize_hrv(payload):
-    """Extract nightly HRV values from the daily HRV response."""
     summaries = []
     if isinstance(payload, dict):
         summaries = payload.get("hrvSummaries") or []
@@ -158,6 +168,122 @@ def list_count(payload):
     return 0
 
 
+def downsample(seq, cap):
+    if len(seq) <= cap:
+        return seq
+    step = len(seq) / float(cap)
+    return [seq[int(i * step)] for i in range(cap)]
+
+
+def sec_to_deg(v):
+    """fitparse returns GPS in semicircles (2^31 = 180 deg); some builds return degrees."""
+    f = float(v)
+    return f * 180.0 / (2 ** 31) if abs(f) > 180 else f
+
+
+def parse_fit(zip_bytes):
+    """Return (hr, gps, status) parsed from a Garmin activity FIT-in-ZIP file."""
+    try:
+        from fitparse import FitFile
+    except ImportError:
+        return [], [], "fitparse_missing"
+    try:
+        z = zipfile.ZipFile(io.BytesIO(zip_bytes))
+    except Exception as exc:
+        return [], [], "zip_error:%s" % type(exc).__name__
+    name = next((n for n in z.namelist() if n.lower().endswith(".fit")), None)
+    if not name:
+        return [], [], "no_fit:%s" % z.namelist()[:3]
+    hr, gps = [], []
+    try:
+        fit = FitFile(io.BytesIO(z.read(name)))
+        t0 = None
+        for msg in fit.get_messages("record"):
+            d = {}
+            for rec in msg:
+                d[rec.name] = rec.value
+            ts = d.get("timestamp")
+            if ts and t0 is None:
+                t0 = ts
+            off = int((ts - t0).total_seconds()) if ts and t0 else None
+            hrv = d.get("heart_rate")
+            if hrv is not None and off is not None:
+                hr.append([off, int(hrv)])
+            lat, lon = d.get("position_lat"), d.get("position_long")
+            if lat is not None and lon is not None:
+                gps.append([round(sec_to_deg(lat), 6), round(sec_to_deg(lon), 6)])
+    except Exception as exc:
+        return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), "parse_error:%s" % type(exc).__name__
+    return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), "ok"
+
+
+def extract_detail_series(det):
+    """Fallback: extract HR/GPS from activity detail JSON if present."""
+    hr, gps = [], []
+    if not isinstance(det, dict):
+        return hr, gps
+    hrvals = det.get("heartRateValues") or det.get("heartRateSeries")
+    if isinstance(hrvals, list):
+        for p in hrvals:
+            if isinstance(p, (list, tuple)) and len(p) >= 2:
+                x, y = p[0], p[1]
+                hr.append([int(x / 1000) if x > 200000 else int(x), int(y)])
+            elif isinstance(p, dict):
+                x = first(p, "x", "time", "timestamp") or 0
+                y = first(p, "y", "hr", "heartRate", "value")
+                if y is not None:
+                    hr.append([int(x / 1000) if x > 200000 else int(x), int(y)])
+    geo = det.get("geoPolylineDTO") or {}
+    pts = geo.get("points") or det.get("gpsPoints") or []
+    for p in pts:
+        if isinstance(p, dict):
+            lat = first(p, "lat", "latitude")
+            lon = first(p, "lon", "lng", "longitude")
+            if lat is not None and lon is not None:
+                gps.append([round(float(lat), 6), round(float(lon), 6)])
+    return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS)
+
+
+def build_details(activities, token):
+    """Enrich the most recent activities with heart-rate curve and GPS track."""
+    out = []
+    for a in activities[:DETAIL_LIMIT]:
+        aid = a.get("id")
+        if aid is None:
+            continue
+        rec = {"id": aid, "date": a.get("date"), "title": a.get("title"), "km": a.get("km"), "hr": [], "gps": [], "src": ""}
+        # Primary source: FIT file (full-resolution HR + GPS).
+        try:
+            zb = api_get_bytes("/download-service/files/activity/%s" % aid, token)
+            hr, gps, src = parse_fit(zb)
+            rec["hr"], rec["gps"], rec["src"] = hr, gps, src
+        except urllib.error.HTTPError as exc:
+            rec["src"] = "fit_http_%d" % exc.code
+        except Exception as exc:
+            rec["src"] = "fit_err_%s" % type(exc).__name__
+        # Fallback / diagnostic: activity detail JSON.
+        if not rec["hr"] or not rec["gps"]:
+            try:
+                det = api_get("/activity-service/activity/%s" % aid, token)
+                if isinstance(det, dict):
+                    if len(rec["hr"]) <= 1:
+                        print("DIAG detail keys id=%s keys=%s" % (aid, list(det.keys())[:16]))
+                    dhr, dgps = extract_detail_series(det)
+                    if not rec["hr"]:
+                        rec["hr"] = dhr
+                    if not rec["gps"]:
+                        rec["gps"] = dgps
+                    if (dhr or dgps) and rec["src"] in ("", "ok"):
+                        rec["src"] = rec["src"] + "+detail" if rec["src"] else "detail"
+            except urllib.error.HTTPError as exc:
+                print("DIAG detail http id=%s code=%d" % (aid, exc.code))
+            except Exception as exc:
+                print("DIAG detail err id=%s type=%s" % (aid, type(exc).__name__))
+        out.append(rec)
+        print("DETAIL id=%s hr=%d gps=%d src=%s" % (aid, len(rec["hr"]), len(rec["gps"]), rec["src"]))
+    return out
+
+
 def main():
     key = os.environ.get("GARMIN_KEY", "").strip()
     if not key or "REPLACE" in key.upper():
@@ -174,15 +300,17 @@ def main():
 
     activities = [a for a in normalize_activities(acts_raw) if a["km"] is not None and a["sec"] is not None]
     vo2 = normalize_vo2(vo2_raw)
-
     hrv = normalize_hrv(hrv_raw)
-    print("SHAPE acts=%d vo2=%d hrv=%d" % (len(activities), len(vo2), len(hrv)))
+    details = build_details(activities, token)
+    print("SHAPE acts=%d vo2=%d hrv=%d details=%d" % (len(activities), len(vo2), len(hrv), len(details)))
+
     data = {
         "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "source": "garmin_personal_api",
         "activities": activities,
         "vo2": vo2,
         "hrv": hrv,
+        "details": details,
         "rawCounts": {
             "activities": list_count(acts_raw),
             "vo2": list_count(vo2_raw),
@@ -191,7 +319,7 @@ def main():
     }
     with open(OUT, "w", encoding="utf-8") as handle:
         handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
-    print("OK activities=%d vo2=%d hrv=%d" % (len(activities), len(vo2), len(hrv)))
+    print("OK activities=%d vo2=%d hrv=%d details=%d" % (len(activities), len(vo2), len(hrv), len(details)))
 
 
 if __name__ == "__main__":
