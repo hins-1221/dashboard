@@ -114,6 +114,50 @@
       background: #f8fafc; border: 1px dashed var(--border); border-radius: 10px;
     }
     .track-box { width: 100%; height: 380px; overflow: hidden; border-radius: 10px; background: #f0fdf4; }
+    /* activity detail dialog */
+    tbody tr[data-id] { cursor: pointer; }
+    .modal-mask {
+      position: fixed; inset: 0; background: rgba(15,23,42,.55);
+      display: none; align-items: center; justify-content: center;
+      padding: 20px; z-index: 9999;
+    }
+    .modal-mask.open { display: flex; }
+    .modal-panel {
+      background: #fff; border-radius: 16px; width: min(1040px, 100%);
+      max-height: 92vh; overflow-y: auto; box-shadow: 0 24px 64px rgba(15,23,42,.32);
+    }
+    .modal-head {
+      position: sticky; top: 0; z-index: 2; background: linear-gradient(135deg,#0f172a,#1e3a8a);
+      color: #fff; padding: 18px 24px; display: flex; align-items: flex-start;
+      justify-content: space-between; gap: 16px;
+    }
+    .modal-head h2 { margin: 0 0 4px; font-size: 19px; }
+    .modal-head p { margin: 0; font-size: 13px; opacity: .8; }
+    .modal-close {
+      background: rgba(255,255,255,.15); border: 0; color: #fff; cursor: pointer;
+      width: 34px; height: 34px; border-radius: 9px; font-size: 20px; line-height: 1; flex: none;
+    }
+    .modal-close:hover { background: rgba(255,255,255,.3); }
+    .modal-body { padding: 20px 24px 26px; }
+    .modal-kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); margin-bottom: 22px; }
+    .modal-kpi { background: #f8fafc; border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px; }
+    .modal-kpi .lab { font-size: 12px; color: var(--muted); }
+    .modal-kpi .val { font-size: 20px; font-weight: 700; margin-top: 3px; }
+    .modal-kpi .val small { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+    .modal-sec-title { font-size: 15px; font-weight: 700; margin: 6px 0 12px; display: flex; align-items: center; gap: 8px; }
+    .modal-sec-title::before { content:""; width: 4px; height: 16px; border-radius: 2px; background: var(--primary); }
+    .split-table { width: 100%; font-size: 13px; }
+    .split-table th, .split-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: right; }
+    .split-table th:first-child, .split-table td:first-child { text-align: left; }
+    .split-table th { background: #f8fafc; color: var(--muted); font-weight: 600; }
+    .split-bar { display: inline-block; height: 9px; border-radius: 5px; background: var(--primary); vertical-align: middle; margin-right: 8px; }
+    .split-fast { color: #047857; font-weight: 600; }
+    .split-slow { color: #b45309; font-weight: 600; }
+    .modal-grid { display: grid; gap: 18px; grid-template-columns: 1fr 1fr; }
+    .modal-subcard { border: 1px solid var(--border); border-radius: 12px; padding: 14px; min-width: 0; }
+    .modal-subcard h4 { margin: 0 0 8px; font-size: 14px; }
+    .modal-map { width: 100%; height: 300px; border-radius: 10px; overflow: hidden; background: #f0fdf4; }
+    @media (max-width: 780px) { .modal-grid { grid-template-columns: 1fr; } }
     footer { margin-top: 30px; font-size: 12px; color: var(--muted); text-align: center; }
     @media (max-width: 640px) {
       header { padding: 22px 18px; }
@@ -230,6 +274,19 @@
     </footer>
   </div>
 
+<div class="modal-mask" id="activityModal" role="dialog" aria-modal="true" aria-label="活动详情">
+  <div class="modal-panel">
+    <div class="modal-head">
+      <div>
+        <h2 id="modalTitle">活动详情</h2>
+        <p id="modalSubtitle">加载中…</p>
+      </div>
+      <button class="modal-close" id="modalClose" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
 <script>document.write('<script src="garmin_dashboard_data.js?t=' + Date.now() + '"><\/script>');</script>
 <script>
 const activities = [
@@ -254,6 +311,7 @@ if (live && Array.isArray(live.activities) && live.activities.length) {
   live.activities.slice().reverse().forEach(a => {
     if (a.km == null || a.sec == null) return;
     activities.push({
+      id: a.id,
       date: a.date || "",
       title: a.title || "未命名活动",
       km: a.km,
@@ -262,7 +320,8 @@ if (live && Array.isArray(live.activities) && live.activities.length) {
       paceSec: a.paceSec || Math.round(a.sec / a.km),
       pace: fmtPace(a.paceSec || Math.round(a.sec / a.km)),
       elev: a.elev || 0,
-      kcal: a.kcal || 0
+      kcal: a.kcal || 0,
+      splits: Array.isArray(a.splits) ? a.splits : []
     });
   });
 }
@@ -428,7 +487,8 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       return (va-vb)*sortDir;
     });
     tbody.innerHTML = rows.map(a=>
-      '<tr><td>'+a.date+'</td><td><span class="tag">'+a.title+'</span></td>'+
+      '<tr data-id="'+(a.id!=null?a.id:"")+'" title="点击查看活动详情">'+
+      '<td>'+a.date+'</td><td><span class="tag">'+a.title+'</span></td>'+
       '<td class="num">'+a.km.toFixed(2)+'</td><td class="num">'+a.time+'</td>'+
       '<td class="num">'+a.pace+'</td><td class="num">'+a.elev+'</td><td class="num">'+a.kcal.toLocaleString()+'</td></tr>'
     ).join("");
@@ -665,6 +725,175 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
   ).join("");
   select.addEventListener("change", renderSelected);
   renderSelected();
+})();
+
+(function(){
+  // Click an activity row in the table -> detail dialog with per-km splits, HR curve and map.
+  const mask = document.getElementById("activityModal");
+  const titleEl = document.getElementById("modalTitle");
+  const subEl = document.getElementById("modalSubtitle");
+  const bodyEl = document.getElementById("modalBody");
+  const closeBtn = document.getElementById("modalClose");
+  const tbody = document.querySelector("#activityTable tbody");
+  if (!mask || !tbody) return;
+
+  const TMAP_KEY_READY = /^[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){5}$/.test(window.TMAP_KEY || "")
+                         && typeof window.TMap !== "undefined";
+  let modalMap = null, mLine = null, mMarkers = null;
+
+  function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+  function wgs84ToGcj02(lng, lat) {
+    const a = 6378245.0, ee = 0.00669342162296594323;
+    function outOfChina(lng, lat){ return (lng<72.004||lng>137.8347)||(lat<0.8293||lat>55.8271); }
+    function tLat(x,y){
+      let r=-100+2*x+3*y+0.2*y*y+0.1*x*y+0.2*Math.sqrt(Math.abs(x));
+      r+=(20*Math.sin(6*x*Math.PI)+20*Math.sin(2*x*Math.PI))*2/3;
+      r+=(20*Math.sin(y*Math.PI)+40*Math.sin(y/3*Math.PI))*2/3;
+      r+=(160*Math.sin(y/12*Math.PI)+320*Math.sin(y*Math.PI/30))*2/3; return r;
+    }
+    function tLng(x,y){
+      let r=300+x+2*y+0.1*x*x+0.1*x*y+0.1*Math.sqrt(Math.abs(x));
+      r+=(20*Math.sin(6*x*Math.PI)+20*Math.sin(2*x*Math.PI))*2/3;
+      r+=(20*Math.sin(x*Math.PI)+40*Math.sin(x/3*Math.PI))*2/3;
+      r+=(150*Math.sin(x/12*Math.PI)+300*Math.sin(x/30*Math.PI))*2/3; return r;
+    }
+    if (outOfChina(lng, lat)) return [lng, lat];
+    let dLat=tLat(lng-105, lat-35), dLng=tLng(lng-105, lat-35);
+    const rad=lat/180*Math.PI; let magic=Math.sin(rad); magic=1-ee*magic*magic; const sq=Math.sqrt(magic);
+    dLat=(dLat*180)/((a*(1-ee))/(magic*sq)*Math.PI);
+    dLng=(dLng*180)/(a/sq*Math.cos(rad)*Math.PI);
+    return [lng+dLng, lat+dLat];
+  }
+  function dotIcon(color){
+    const svg="<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>"
+      +"<circle cx='12' cy='12' r='9' fill='"+color+"' stroke='#ffffff' stroke-width='3'/></svg>";
+    return "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
+  }
+
+  function splitsHtml(a){
+    const sp = a.splits || [];
+    if (!sp.length) return '<div class="empty-note">该活动暂无每公里分段数据</div>';
+    const avg = a.paceSec;
+    const maxPace = Math.max.apply(null, sp.map(s=>s.pace||0)) || 1;
+    const rows = sp.map(s=>{
+      const fast = avg && s.pace && s.pace < avg;
+      const slow = avg && s.pace && s.pace > avg;
+      const cls = fast ? "split-fast" : (slow ? "split-slow" : "");
+      const w = Math.round(72*(s.pace||0)/maxPace);
+      const bar = '<span class="split-bar" style="width:'+w+'px;background:'+(fast?"#10b981":"#2563eb")+'"></span>';
+      return '<tr><td>第 '+s.km+' 公里</td>'
+        +'<td>'+fmtSec(s.sec)+'</td>'
+        +'<td class="'+cls+'">'+bar+(s.pace?fmtPace(s.pace):"—")+'</td>'
+        +'<td>'+fmtSec(s.cum)+'</td>'
+        +'<td>'+(s.hr!=null?s.hr:"—")+'</td></tr>';
+    }).join("");
+    return '<div style="overflow-x:auto"><table class="split-table"><thead><tr>'
+      +'<th>分段</th><th>分段用时</th><th>配速(/km)</th><th>累计用时</th><th>心率(bpm)</th>'
+      +'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+  }
+
+  function hrSvg(d){
+    const hr = (d && Array.isArray(d.hr)) ? d.hr : [];
+    if (hr.length < 2) return '<div class="empty-note">该活动暂无心率曲线数据</div>';
+    const W=460,H=220,L=42,R=12,T=18,B=36, pw=W-L-R, ph=H-T-B;
+    const vals=hr.map(p=>p[1]);
+    const maxT=Math.max.apply(null,hr.map(p=>p[0]))||1;
+    let vmin=Math.min.apply(null,vals), vmax=Math.max.apply(null,vals);
+    const pad=Math.max(4,(vmax-vmin)*0.12); vmin=Math.floor(vmin-pad); vmax=Math.ceil(vmax+pad);
+    const rng=(vmax-vmin)||1;
+    const pts=hr.map(p=>({x:L+pw*p[0]/maxT, y:T+ph-(p[1]-vmin)/rng*ph}));
+    let s='<svg viewBox="0 0 '+W+' '+H+'" role="img">';
+    for(let i=0;i<=3;i++){
+      const y=T+ph-ph*i/3, v=vmin+rng*i/3;
+      s+='<line x1="'+L+'" y1="'+y+'" x2="'+(W-R)+'" y2="'+y+'" stroke="#e5e7eb"/>';
+      s+='<text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end" font-size="10" fill="#6b7280">'+v.toFixed(0)+'</text>';
+    }
+    const area='M '+pts[0].x+' '+(T+ph)+' '+pts.map(p=>'L '+p.x+' '+p.y).join(' ')+' L '+pts[pts.length-1].x+' '+(T+ph)+' Z';
+    s+='<path d="'+area+'" fill="#fee2e2" opacity="0.7"/>';
+    s+='<path d="'+pts.map((p,i)=>(i?'L ':'M ')+p.x+' '+p.y).join(' ')+'" fill="none" stroke="#ef4444" stroke-width="2"/>';
+    for(let i=0;i<=4;i++){
+      const x=L+pw*i/4;
+      s+='<text x="'+x+'" y="'+(H-16)+'" text-anchor="middle" font-size="10" fill="#6b7280">'+(maxT*i/4/60).toFixed(0)+'</text>';
+    }
+    s+='<text x="'+(W-R)+'" y="'+(H-3)+'" text-anchor="end" font-size="10" fill="#6b7280">分钟</text></svg>';
+    const avg=vals.reduce((x,y)=>x+y,0)/vals.length;
+    return s+'<div class="hr-stats"><span class="pill">平均 '+avg.toFixed(0)+' bpm</span>'
+      +'<span class="pill">最高 '+Math.max.apply(null,vals)+'</span>'
+      +'<span class="pill blue">最低 '+Math.min.apply(null,vals)+'</span></div>';
+  }
+
+  function clearMap(){
+    if (modalMap){ try{ modalMap.destroy(); }catch(e){} }
+    modalMap=null; mLine=null; mMarkers=null;
+  }
+
+  function drawMap(d){
+    const host = document.getElementById("modalMap");
+    if (!host) return;
+    const gps = (d && Array.isArray(d.gps)) ? d.gps : [];
+    if (!TMAP_KEY_READY) { host.innerHTML='<div class="empty-note" style="height:100%">未配置地图 Key，暂不显示轨迹底图</div>'; return; }
+    if (gps.length < 2) { host.innerHTML='<div class="empty-note" style="height:100%">该活动暂无 GPS 轨迹数据</div>'; return; }
+    clearMap();
+    try {
+      modalMap = new TMap.Map(host, { center: new TMap.LatLng(23.02,113.12), zoom: 13, viewMode: "2D" });
+      const pts = gps.map(p=>{ const c=wgs84ToGcj02(p[1],p[0]); return new TMap.LatLng(c[1],c[0]); });
+      const bounds = new TMap.LatLngBounds(); pts.forEach(p=>bounds.extend(p));
+      mLine = new TMap.MultiPolyline({ map:modalMap,
+        styles:{ route:new TMap.PolylineStyle({color:"#2563EB",width:5,borderWidth:1,borderColor:"#FFFFFF",lineCap:"round"}) },
+        geometries:[{id:"route",styleId:"route",paths:pts}] });
+      mMarkers = new TMap.MultiMarker({ map:modalMap,
+        styles:{ start:new TMap.MarkerStyle({width:24,height:24,anchor:{x:12,y:12},src:dotIcon("#10B981")}),
+                 end:new TMap.MarkerStyle({width:24,height:24,anchor:{x:12,y:12},src:dotIcon("#EF4444")}) },
+        geometries:[{id:"start",styleId:"start",position:pts[0]},{id:"end",styleId:"end",position:pts[pts.length-1]}] });
+      try{ modalMap.fitBounds(bounds,{padding:32}); }catch(e){}
+    } catch(e){ host.innerHTML='<div class="empty-note" style="height:100%">地图加载失败</div>'; }
+  }
+
+  function openDetail(id){
+    const a = activities.find(x=>String(x.id)===String(id));
+    if (!a) return;
+    const d = (live && Array.isArray(live.details)) ? live.details.find(x=>String(x.id)===String(id)) : null;
+    titleEl.textContent = a.title || "活动详情";
+    subEl.textContent = (a.date||"") + " · " + a.km.toFixed(2) + " km · " + a.time
+      + " · 平均配速 " + a.pace + "/km · 点击右上角 × 关闭";
+    const sp = a.splits || [];
+    const avgHr = sp.length ? Math.round(sp.reduce((s,x)=>s+(x.hr||0),0)/sp.filter(x=>x.hr!=null).length || 0) : 0;
+    const kpi = [
+      {lab:"距离",val:a.km.toFixed(2),unit:"km"},
+      {lab:"总时长",val:a.time,unit:""},
+      {lab:"平均配速",val:a.pace,unit:"/km"},
+      {lab:"累计爬升",val:a.elev,unit:"m"},
+      {lab:"热量",val:a.kcal.toLocaleString(),unit:"kcal"},
+      {lab:"平均心率",val:avgHr||"—",unit:avgHr?"bpm":""}
+    ];
+    let html = '<div class="modal-kpis">'+kpi.map(k=>
+      '<div class="modal-kpi"><div class="lab">'+k.lab+'</div><div class="val">'+k.val+(k.unit?'<small>'+k.unit+'</small>':'')+'</div></div>'
+    ).join("")+'</div>';
+
+    html += '<div class="modal-sec-title">每公里分段</div>' + splitsHtml(a);
+
+    html += '<div class="modal-sec-title">心率与轨迹</div><div class="modal-grid">'
+      +'<div class="modal-subcard"><h4>心率曲线</h4>'+hrSvg(d)+'</div>'
+      +'<div class="modal-subcard"><h4>GPS 轨迹 · 腾讯地图</h4><div class="modal-map" id="modalMap"></div></div>'
+      +'</div>';
+    bodyEl.innerHTML = html;
+    bodyEl.scrollTop = 0;
+    mask.classList.add("open");
+    drawMap(d);
+  }
+
+  function closeDetail(){ mask.classList.remove("open"); clearMap(); }
+
+  tbody.addEventListener("click", function(e){
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr) return;
+    const id = tr.getAttribute("data-id");
+    if (id) openDetail(id);
+  });
+  closeBtn.addEventListener("click", closeDetail);
+  mask.addEventListener("click", function(e){ if (e.target === mask) closeDetail(); });
+  document.addEventListener("keydown", function(e){ if (e.key === "Escape" && mask.classList.contains("open")) closeDetail(); });
 })();
 </script>
 </body>

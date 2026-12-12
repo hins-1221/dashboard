@@ -32,8 +32,9 @@ def ensure_fitparse():
 BASE = "https://personal.connectapi.garmin.cn"
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 OUT = "garmin_dashboard_data.js"
-DETAIL_LIMIT = 8       # number of recent activities enriched with HR/GPS
+DETAIL_LIMIT = 20      # number of recent activities enriched with HR/GPS curves
 MAX_POINTS = 260       # downsample cap per HR/GPS series (keeps data file small)
+SPLIT_MIN_M = 100      # ignore a partial final km shorter than this
 
 
 def get_token(key):
@@ -201,19 +202,79 @@ def sec_to_deg(v):
     return f * 180.0 / (2 ** 31) if abs(f) > 180 else f
 
 
+def compute_splits(records):
+    """Derive per-kilometer splits from FIT records.
+
+    records: list of dicts with keys timestamp, distance(m), heart_rate.
+    Returns list of {km, sec, pace, cum, hr} for each completed kilometer.
+    """
+    pts = []
+    for r in records:
+        ts, dist = r.get("timestamp"), number(r.get("distance"))
+        if ts is None or dist is None:
+            continue
+        pts.append((ts, dist, r.get("heart_rate")))
+    if len(pts) < 2:
+        return []
+    pts.sort(key=lambda x: x[0])
+    t0 = pts[0][0]
+    max_dist = pts[-1][1]
+    full_km = int(max_dist // 1000)
+    remainder = max_dist - full_km * 1000
+    total_km = full_km + (1 if remainder >= SPLIT_MIN_M else 0)
+
+    def secs(ts):
+        return (ts - t0).total_seconds()
+
+    splits = []
+    prev_t = 0.0
+    for km in range(1, total_km + 1):
+        upper = km * 1000.0
+        lower = (km - 1) * 1000.0
+        # find first record reaching upper boundary; interpolate crossing time
+        cross = None
+        for i in range(1, len(pts)):
+            t_prev, d_prev, _ = pts[i - 1]
+            t_cur, d_cur, _ = pts[i]
+            if d_prev < upper <= d_cur:
+                span = d_cur - d_prev
+                if span > 0:
+                    frac = (upper - d_prev) / span
+                    cross = secs(t_prev) + (secs(t_cur) - secs(t_prev)) * frac
+                else:
+                    cross = secs(t_cur)
+                break
+        if cross is None:
+            cross = secs(pts[-1][0])  # last (partial) kilometer
+        seg = cross - prev_t
+        hrs = [int(h) for _, d, h in pts if lower <= d < upper and h is not None]
+        seg_dist = upper - lower if km <= full_km else remainder
+        pace = (seg / (seg_dist / 1000.0)) if seg_dist > 0 else None
+        splits.append({
+            "km": km,
+            "sec": round(seg),
+            "pace": round(pace) if pace is not None else None,
+            "cum": round(cross),
+            "hr": round(sum(hrs) / len(hrs)) if hrs else None,
+        })
+        prev_t = cross
+    return splits
+
+
 def parse_fit(zip_bytes):
-    """Return (hr, gps, status) parsed from a Garmin activity FIT-in-ZIP file."""
+    """Return (hr, gps, splits, status) parsed from a Garmin activity FIT-in-ZIP file."""
     if not ensure_fitparse():
-        return [], [], "fitparse_missing"
+        return [], [], [], "fitparse_missing"
     from fitparse import FitFile
     try:
         z = zipfile.ZipFile(io.BytesIO(zip_bytes))
     except Exception as exc:
-        return [], [], "zip_error:%s" % type(exc).__name__
+        return [], [], [], "zip_error:%s" % type(exc).__name__
     name = next((n for n in z.namelist() if n.lower().endswith(".fit")), None)
     if not name:
-        return [], [], "no_fit:%s" % z.namelist()[:3]
+        return [], [], [], "no_fit:%s" % z.namelist()[:3]
     hr, gps = [], []
+    records = []
     try:
         fit = FitFile(io.BytesIO(z.read(name)))
         t0 = None
@@ -231,9 +292,16 @@ def parse_fit(zip_bytes):
             lat, lon = d.get("position_lat"), d.get("position_long")
             if lat is not None and lon is not None:
                 gps.append([round(sec_to_deg(lat), 6), round(sec_to_deg(lon), 6)])
+            if ts is not None and d.get("distance") is not None:
+                records.append({
+                    "timestamp": ts,
+                    "distance": d.get("distance"),
+                    "heart_rate": hrv,
+                })
     except Exception as exc:
-        return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), "parse_error:%s" % type(exc).__name__
-    return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), "ok"
+        return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), [], "parse_error:%s" % type(exc).__name__
+    splits = compute_splits(records)
+    return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), splits, "ok"
 
 
 def extract_detail_series(det):
@@ -264,29 +332,45 @@ def extract_detail_series(det):
 
 
 def build_details(activities, token):
-    """Enrich the most recent activities with heart-rate curve and GPS track."""
-    out = []
-    for a in activities[:DETAIL_LIMIT]:
+    """Enrich EVERY activity with per-km splits; add HR/GPS series to the most
+    recent DETAIL_LIMIT activities. One FIT download per activity.
+
+    Mutates each activity in place by adding a 'splits' key, and returns the
+    details array (HR/GPS curves) used by the detail panel.
+    """
+    details = []
+    total = len(activities)
+    for i, a in enumerate(activities):
         aid = a.get("id")
         if aid is None:
+            a["splits"] = []
             continue
-        rec = {"id": aid, "date": a.get("date"), "title": a.get("title"), "km": a.get("km"), "hr": [], "gps": [], "src": ""}
-        # Primary source: FIT file (full-resolution HR + GPS).
+        want_series = i < DETAIL_LIMIT
+        src = ""
+        hr, gps = [], []
+        splits = []
+        # Primary source: FIT file (full-resolution HR + GPS + distance).
         try:
             zb = api_get_bytes("/download-service/files/activity/%s" % aid, token)
-            hr, gps, src = parse_fit(zb)
-            rec["hr"], rec["gps"], rec["src"] = hr, gps, src
+            hr, gps, splits, src = parse_fit(zb)
         except urllib.error.HTTPError as exc:
-            rec["src"] = "fit_http_%d" % exc.code
+            src = "fit_http_%d" % exc.code
         except Exception as exc:
-            rec["src"] = "fit_err_%s" % type(exc).__name__
-        # Fallback / diagnostic: activity detail JSON.
+            src = "fit_err_%s" % type(exc).__name__
+        # Always attach per-km splits to the activity (small payload).
+        a["splits"] = splits
+        if not want_series:
+            if (i % 10 == 0):
+                print("SPLIT %d/%d id=%s splits=%d src=%s" % (i + 1, total, aid, len(splits), src))
+            continue
+        # Recent activities: also keep HR/GPS series for the detail panel.
+        rec = {"id": aid, "date": a.get("date"), "title": a.get("title"),
+               "km": a.get("km"), "hr": [], "gps": [], "splits": splits, "src": src}
+        rec["hr"], rec["gps"] = hr, gps
         if not rec["hr"] or not rec["gps"]:
             try:
                 det = api_get("/activity-service/activity/%s" % aid, token)
                 if isinstance(det, dict):
-                    if len(rec["hr"]) <= 1:
-                        print("DIAG detail keys id=%s keys=%s" % (aid, list(det.keys())[:16]))
                     dhr, dgps = extract_detail_series(det)
                     if not rec["hr"]:
                         rec["hr"] = dhr
@@ -298,9 +382,10 @@ def build_details(activities, token):
                 print("DIAG detail http id=%s code=%d" % (aid, exc.code))
             except Exception as exc:
                 print("DIAG detail err id=%s type=%s" % (aid, type(exc).__name__))
-        out.append(rec)
-        print("DETAIL id=%s hr=%d gps=%d src=%s" % (aid, len(rec["hr"]), len(rec["gps"]), rec["src"]))
-    return out
+        details.append(rec)
+        print("DETAIL %d/%d id=%s hr=%d gps=%d splits=%d src=%s" % (
+            i + 1, total, aid, len(rec["hr"]), len(rec["gps"]), len(splits), src))
+    return details
 
 
 def main():
@@ -321,7 +406,9 @@ def main():
     vo2 = normalize_vo2(vo2_raw)
     hrv = normalize_hrv(hrv_raw)
     details = build_details(activities, token)
-    print("SHAPE acts=%d vo2=%d hrv=%d details=%d" % (len(activities), len(vo2), len(hrv), len(details)))
+    split_count = sum(len(a.get("splits", [])) for a in activities)
+    print("SHAPE acts=%d vo2=%d hrv=%d details=%d splits=%d" % (
+        len(activities), len(vo2), len(hrv), len(details), split_count))
 
     data = {
         "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
@@ -338,7 +425,8 @@ def main():
     }
     with open(OUT, "w", encoding="utf-8") as handle:
         handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
-    print("OK activities=%d vo2=%d hrv=%d details=%d" % (len(activities), len(vo2), len(hrv), len(details)))
+    print("OK activities=%d vo2=%d hrv=%d details=%d splits=%d" % (
+        len(activities), len(vo2), len(hrv), len(details), split_count))
 
 
 if __name__ == "__main__":
