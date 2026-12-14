@@ -769,20 +769,20 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     longEasy: `5'00"–5'30"/km`
   };
   const PHASES = [
-    {name:"强化期",from:1,to:3,color:"#06b6d4",focus:`已有有氧基础，直接强化：节奏跑（${PACE.tempo}）+ 长距离嵌入马拉松配速段（${PACE.mp}）`},
-    {name:"巅峰期",from:4,to:8,color:"#f59e0b",focus:`间歇训练（${PACE.interval}）+ 34km 专项长距离，末段 ${PACE.mp}`},
-    {name:"减量期",from:9,to:11,color:"#10b981",focus:`逐步减量保持触感，轻松跑（${PACE.easy}）与赛前激活（${PACE.activation}）`}
+    {name:"强化期",from:1,to:3,color:"#06b6d4",focus:`已有有氧基础，直接强化：节奏跑 3×10min（${PACE.tempo}）+ 马拉松配速段 3×2km→2×4km（${PACE.mp}）`},
+    {name:"巅峰期",from:4,to:8,color:"#f59e0b",focus:`间歇从 6×1km 递进到 2×3km（${PACE.interval}），组间慢跑400m；34km 专项长距离末段 ${PACE.mp}`},
+    {name:"减量期",from:9,to:11,color:"#10b981",focus:`逐步减量保持触感，赛前激活 3×1km（${PACE.activation}）与轻松跑（${PACE.easy}）`}
   ];
   const DETAIL = [
-    {long:"20 km",key:`3×10min 节奏跑（${PACE.tempo}），长距离末 4km ${PACE.mp}`},
-    {long:"22 km",key:`马拉松配速段末 6km（${PACE.mp}）+ 轻松跑（${PACE.easy}）`},
-    {long:"24 km",key:`节奏跑（${PACE.tempo}）+ 24km 长距离含 ${PACE.mp} 段`},
-    {long:"26 km",key:`间歇 6×1km（${PACE.interval}）+ 26km 长距离`},
-    {long:"28 km",key:`间歇 6×2km（${PACE.interval}）+ 28km 长距离含 ${PACE.mp} 段`},
-    {long:"30 km",key:`间歇专项（${PACE.interval}）+ 30km 长距离，末 10km ${PACE.mp}`},
-    {long:"34 km",key:`34km 专项长距离（末 16km ${PACE.mp}）`},
-    {long:"32 km",key:`32km 长距离（末 12km ${PACE.mp}）+ 轻恢复`},
-    {long:"24 km",key:`减量，轻节奏跑（${PACE.tempo}）保持触感`},
+    {long:"20 km",key:`节奏跑 3×10min（${PACE.tempo}），长距离末 4km ${PACE.mp}`},
+    {long:"22 km",key:`马拉松配速段 3×3km（${PACE.mp}）+ 轻松跑（${PACE.easy}）`},
+    {long:"24 km",key:`马拉松配速段 2×4km（${PACE.mp}）+ 24km 长距离`},
+    {long:"26 km",key:`间歇 6×1km（${PACE.interval}，组间慢跑400m）+ 26km 长距离`},
+    {long:"28 km",key:`间歇 5×1.5km（${PACE.interval}，组间慢跑400m）+ 28km 长距离含 ${PACE.mp} 段`},
+    {long:"30 km",key:`间歇 4×2km（${PACE.interval}，组间慢跑400m）+ 30km 长距离，末 10km ${PACE.mp}`},
+    {long:"34 km",key:`间歇 3×3km（${PACE.interval}，组间慢跑400m）+ 34km 长距离（末 16km ${PACE.mp}）`},
+    {long:"32 km",key:`间歇 2×3km（${PACE.interval}，组间慢跑400m）+ 32km 长距离（末 12km ${PACE.mp}）`},
+    {long:"24 km",key:`减量，轻节奏跑 2×12min（${PACE.tempo}）保持触感`},
     {long:"18 km",key:`赛前充能，3×1km ${PACE.activation}`},
     {long:"比赛 42.2 km",key:`2027-02-28 全马正赛，按 ${PACE.mp} 执行`}
   ];
@@ -852,10 +852,31 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       vals[i] = capWeekday(vals[i]+step);
     }
     const phaseName = w.phase ? w.phase.name : "";
-    const tue = phaseName==="巅峰期" ? {t:"间歇训练",pace:PACE.interval} : {t:"节奏跑 3×10min",pace:PACE.tempo};
-    const thu = phaseName==="强化期" ? {t:"马拉松配速段",pace:PACE.mp}
-      : phaseName==="巅峰期" ? {t:"间歇专项",pace:PACE.interval}
-      : {t:"轻节奏跑",pace:PACE.tempo};
+    const INTERVAL_SET = {
+      4:"间歇 6×1km（组间慢跑400m）",
+      5:"间歇 5×1.5km（组间慢跑400m）",
+      6:"间歇 4×2km（组间慢跑400m）",
+      7:"间歇 3×3km（组间慢跑400m）",
+      8:"间歇 2×3km（组间慢跑400m）"
+    };
+    const MP_SET = {
+      1:"马拉松配速段 3×2km",
+      2:"马拉松配速段 3×3km",
+      3:"马拉松配速段 2×4km",
+      4:"马拉松配速段 3×3km",
+      5:"马拉松配速段 2×5km",
+      6:"马拉松配速段 3×4km"
+    };
+    const tue = phaseName==="巅峰期"
+      ? {t:INTERVAL_SET[w.idx] || "间歇 6×1km（组间慢跑400m）", pace:PACE.interval}
+      : (w.idx>=10 ? {t:"赛前激活 3×1km", pace:PACE.activation} : {t:"节奏跑 3×10min", pace:PACE.tempo});
+    const thu = phaseName==="强化期" || (phaseName==="巅峰期" && w.idx<=6)
+      ? {t:MP_SET[w.idx] || "马拉松配速段 3×3km", pace:PACE.mp}
+      : phaseName==="巅峰期"
+        ? {t:w.idx===7 ? "节奏跑 2×15min" : "节奏跑 15min", pace:PACE.tempo}
+        : w.idx===11
+          ? {t:"赛前激活 2×800m", pace:PACE.activation}
+          : {t:"轻节奏跑 2×12min", pace:PACE.tempo};
     const types = [
       {t:"休息 / 长距离恢复",pace:"—"},
       tue,
