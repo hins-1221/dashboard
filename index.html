@@ -257,6 +257,22 @@
     .plan-day-row .pd-label { display: inline-block; min-width: 28px; font-weight: 700; color: var(--primary-dark); }
     .plan-day-row .pd-pace { color: #0f766e; font-weight: 600; }
     .plan-cap { display:inline-block; margin-left:6px; padding:0 6px; border-radius:999px; background:#ecfdf5; color:#047857; font-size:10px; font-weight:700; }
+    .coach-badge { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; white-space:nowrap; }
+    .coach-good { background:#ecfdf5; color:#047857; }
+    .coach-warn { background:#fffbeb; color:#b45309; }
+    .coach-bad { background:#fef2f2; color:#b91c1c; }
+    .coach-card { border:1px solid var(--border); border-left:4px solid #10b981; border-radius:12px; padding:12px 14px; background:#f8fafc; margin-bottom:14px; }
+    .coach-card.warn { border-left-color:#f59e0b; }
+    .coach-card.bad { border-left-color:#ef4444; }
+    .coach-card .cc-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    .coach-card .cc-title { font-size:15px; font-weight:750; color:var(--primary-dark); }
+    .coach-card .cc-tag { padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; background:#ecfdf5; color:#047857; }
+    .coach-card.warn .cc-tag { background:#fffbeb; color:#b45309; }
+    .coach-card.bad .cc-tag { background:#fef2f2; color:#b91c1c; }
+    .coach-card .cc-meta { font-size:11px; color:var(--muted); margin-top:5px; }
+    .coach-card .cc-summary { font-size:13px; line-height:1.65; margin-top:8px; color:#334155; }
+    .coach-card .cc-focus-title { font-size:12px; font-weight:700; color:var(--primary-dark); margin-top:10px; }
+    .coach-card ul { margin:5px 0 0; padding-left:18px; font-size:12px; line-height:1.7; color:#475569; }
     @media (max-width: 860px) { .plan-info { grid-template-columns: 1fr; } .plan-phases { grid-template-columns: repeat(2,minmax(0,1fr)); } }
     @media (max-width: 640px) {
       header { padding: 22px 18px; }
@@ -503,6 +519,137 @@ function fmtSec(s) {
 function fmtPace(sec) {
   sec = Math.round(sec || 0);
   return Math.floor(sec/60) + "'" + String(sec%60).padStart(2,"0") + '"';
+}
+
+const GOAL = { race:"2027-02-28", finish:"2:45–2:55" };
+const TRAINING_PACE = {
+  recovery: `5'15"–5'45"/km`,
+  easy: `5'10"–5'40"/km`,
+  hill: `4'25"–4'50"/km`,
+  tempo: `3'50"–4'00"/km`,
+  mp: `3'55"–4'09"/km`,
+  interval: `3'35"–3'48"/km`,
+  activation: `3'58"–4'08"/km`,
+  longEasy: `5'00"–5'30"/km`
+};
+const GOAL_BANDS = {
+  race:[235,249], interval:[215,228], tempo:[230,240], mp:[235,249],
+  long:[300,330], easy:[310,340], recovery:[315,345], general:[300,340]
+};
+const KIND_LABEL = {
+  race:"全马正赛", interval:"间歇训练", tempo:"节奏跑",
+  long:"长距离", easy:"轻松/恢复跑", general:"常规跑"
+};
+function workoutKind(a) {
+  const t = String(a.title || "");
+  const km = +a.km || 0;
+  if (/比赛|马拉松|全马|race/i.test(t) || km >= 41) return "race";
+  if (/亚索800|间歇|800|1000|速度|冲刺/i.test(t)) return "interval";
+  if (/节奏|tempo|乳酸/i.test(t)) return "tempo";
+  if (/恢复|轻松|慢跑|easy|recovery/i.test(t)) return "easy";
+  if (km >= 20) return "long";
+  if (km <= 12) return "easy";
+  return "general";
+}
+function bandText(kind) {
+  const b = GOAL_BANDS[kind] || GOAL_BANDS.general;
+  return fmtPace(b[0]) + "–" + fmtPace(b[1]) + "/km";
+}
+function evaluateActivity(a) {
+  const kind = workoutKind(a);
+  const band = GOAL_BANDS[kind] || GOAL_BANDS.general;
+  const mid = (band[0] + band[1]) / 2;
+  const pace = a.paceSec || Math.round((a.sec || 0) / (a.km || 1));
+  const delta = pace - mid;
+  const sp = Array.isArray(a.splits) ? a.splits.filter(s => s.pace > 0) : [];
+  const best = sp.length ? Math.min.apply(null, sp.map(s => s.pace)) : null;
+  const avgOf = arr => arr.reduce((s, x) => s + x.pace, 0) / arr.length;
+  const first3 = sp.length >= 3 ? avgOf(sp.slice(0, 3)) : null;
+  const last3 = sp.length >= 3 ? avgOf(sp.slice(-3)) : null;
+  const drift = (first3 != null && last3 != null) ? last3 - first3 : null;
+  const d = Math.round(delta);
+  let deltaText = Math.abs(d) <= 3 ? "与目标中值持平" : (d < 0 ? "快 " + (-d) + " 秒/km" : "慢 " + d + " 秒/km");
+  let level = "good", title = "", summary = "";
+  const focus = [];
+
+  if (kind === "interval") {
+    const q = best || pace;
+    const qd = q - mid;
+    const qdRound = Math.round(qd);
+    deltaText = Math.abs(qdRound) <= 3 ? "最快段达标" : (qdRound < 0 ? "最快段快 " + (-qdRound) + " 秒/km" : "最快段慢 " + qdRound + " 秒/km");
+    if (qd <= 8) {
+      title = "间歇达标";
+      summary = "最快公里 " + fmtPace(q) + " 已进入间歇目标区间 " + TRAINING_PACE.interval + "，本次速度能力满足训练要求。";
+    } else if (qd <= 25) {
+      level = "warn"; title = "间歇略慢";
+      summary = "最快公里 " + fmtPace(q) + "，比间歇目标慢 " + Math.round(qd) + " 秒/km，强度接近但还不够。";
+    } else {
+      level = "bad"; title = "间歇强度不足";
+      summary = "最快公里仅 " + fmtPace(q) + "，比间歇目标慢 " + Math.round(qd) + " 秒/km，未有效刺激速度储备。";
+    }
+    if (drift != null && drift > 18) {
+      if (level === "good") level = "warn";
+      focus.push("后 3km 比前 3km 慢 " + Math.round(drift) + " 秒/km，组间恢复不充分或配速前快后慢");
+    }
+    focus.push("每组严格控制在 " + TRAINING_PACE.interval + "，组间慢跑 400m 不要提速");
+    focus.push("对照比赛目标 " + GOAL.finish + "，间歇后 24–48 小时安排轻松跑促进恢复");
+  } else if (kind === "race") {
+    if (Math.abs(delta) <= 8) {
+      title = "按目标配速完赛";
+      summary = "平均配速 " + fmtPace(pace) + " 落在目标区间 " + TRAINING_PACE.mp + "，执行非常到位。";
+    } else if (delta > 0) {
+      level = delta > 30 ? "bad" : "warn"; title = "配速慢于目标";
+      summary = "平均配速 " + fmtPace(pace) + "，比目标中值慢 " + d + " 秒/km，马拉松配速耐力仍有缺口。";
+    } else {
+      level = "warn"; title = "配速快于目标";
+      summary = "平均配速 " + fmtPace(pace) + "，比目标中值快 " + (-d) + " 秒/km，需警惕后程掉速。";
+    }
+    if (drift != null && Math.abs(drift) > 20) focus.push("前后段配速差 " + Math.round(Math.abs(drift)) + " 秒/km，下次把正负分段控制在 10 秒/km 内");
+    focus.push("目标 " + GOAL.finish + "，目标配速 " + TRAINING_PACE.mp + "，按 5km 分段匀速执行");
+    focus.push("长距离训练末段多嵌入 6–16km 目标配速，提升后程维持能力");
+  } else if (kind === "tempo") {
+    if (delta <= 10) {
+      title = "节奏跑达标";
+      summary = "平均配速 " + fmtPace(pace) + " 符合节奏跑区间 " + TRAINING_PACE.tempo + "，乳酸阈值刺激到位。";
+    } else if (delta <= 30) {
+      level = "warn"; title = "节奏跑略慢";
+      summary = "平均配速 " + fmtPace(pace) + "，比节奏目标慢 " + d + " 秒/km，刺激强度稍弱。";
+    } else {
+      level = "bad"; title = "节奏跑偏慢";
+      summary = "平均配速 " + fmtPace(pace) + "，明显慢于节奏跑区间 " + TRAINING_PACE.tempo + "。";
+    }
+    focus.push("节奏段控制在 " + TRAINING_PACE.tempo + "，warm-up 与 cooldown 各 10–15min");
+    focus.push("比赛目标配速为 " + TRAINING_PACE.mp + "，节奏跑比目标略快但不可冲成间歇");
+  } else if (kind === "long") {
+    if (pace < band[0] - 15) {
+      level = "warn"; title = "长距离偏快";
+      summary = "平均配速 " + fmtPace(pace) + "，比有氧长距离区间快 " + (band[0] - pace) + " 秒/km，可能挤占后续训练质量。";
+    } else if (pace > band[1] + 20) {
+      level = "warn"; title = "长距离偏慢";
+      summary = "平均配速 " + fmtPace(pace) + "，比有氧长距离区间慢 " + (pace - band[1]) + " 秒/km，专项性不足。";
+    } else {
+      title = "长距离强度合理";
+      summary = "平均配速 " + fmtPace(pace) + " 处于有氧长距离区间 " + TRAINING_PACE.longEasy + "，末段可嵌入目标配速段。";
+    }
+    if (drift != null && drift > 20) focus.push("后 3km 比前 3km 慢 " + Math.round(drift) + " 秒/km，注意补给与前段控速");
+    focus.push("长距离主体保持 " + TRAINING_PACE.longEasy + "，末段 4–16km 叠加 " + TRAINING_PACE.mp);
+    focus.push("为 " + GOAL.finish + " 目标积累后程耐力，单次长距离不超过下周计划的安全增量");
+  } else {
+    if (pace < 295) {
+      level = "warn"; title = "恢复跑偏快";
+      summary = "平均配速 " + fmtPace(pace) + " 快于轻松跑区间 " + TRAINING_PACE.easy + "，恢复效果打折。";
+    } else if (pace > 355) {
+      level = "warn"; title = "强度偏低";
+      summary = "平均配速 " + fmtPace(pace) + " 慢于轻松跑区间 " + TRAINING_PACE.easy + "，可适当增加时长而非速度。";
+    } else {
+      title = "轻松跑强度合适";
+      summary = "平均配速 " + fmtPace(pace) + " 处于轻松跑区间 " + TRAINING_PACE.easy + "，有利于有氧恢复。";
+    }
+    focus.push("轻松跑保持在 " + TRAINING_PACE.easy + "，把强度留给间歇、节奏和长距离专项");
+    focus.push("目标配速 " + TRAINING_PACE.mp + " 仅用于专项段，不要在日常有氧跑中提前消耗");
+  }
+  while (focus.length < 2) focus.push("对照 " + GOAL.finish + " 目标与 " + TRAINING_PACE.mp + " 配速安排下一次训练");
+  return { kind, level, title, summary, focus, deltaText, ref:bandText(kind), pace, best, drift };
 }
 
 const totalKm = activities.reduce((s,a)=>s+a.km,0);
@@ -758,16 +905,7 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
 (function renderTrainingPlan(){
   const RACE = "2027-02-28", START = "2026-12-14";
   const BASE = [62,66,70,74,78,80,80,76,64,46,64];
-  const PACE = {
-    recovery: `5'15"–5'45"/km`,
-    easy: `5'10"–5'40"/km`,
-    hill: `4'25"–4'50"/km`,
-    tempo: `3'50"–4'00"/km`,
-    mp: `3'55"–4'09"/km`,
-    interval: `3'35"–3'48"/km`,
-    activation: `3'58"–4'08"/km`,
-    longEasy: `5'00"–5'30"/km`
-  };
+  const PACE = TRAINING_PACE;
   const PHASES = [
     {name:"强化期",from:1,to:3,color:"#06b6d4",focus:`已有有氧基础，直接强化：节奏跑 3×10min（${PACE.tempo}）+ 马拉松配速段 3×2km→2×4km（${PACE.mp}）`},
     {name:"巅峰期",from:4,to:8,color:"#f59e0b",focus:`间歇从 6×1km 递进到 2×3km（${PACE.interval}），组间慢跑400m；34km 专项长距离末段 ${PACE.mp}`},
@@ -1063,12 +1201,13 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       tbody.innerHTML = '<tr><td colspan="7" class="no-rows">该日期范围内没有活动</td></tr>';
       return;
     }
-    tbody.innerHTML = rows.map(a=>
-      '<tr data-id="'+(a.id!=null?a.id:"")+'" title="点击查看活动详情">'+
-      '<td>'+a.date+'</td><td><span class="tag">'+a.title+'</span></td>'+
-      '<td class="num">'+a.km.toFixed(2)+'</td><td class="num">'+a.time+'</td>'+
-      '<td class="num">'+a.pace+'</td><td class="num">'+a.elev+'</td><td class="num">'+a.kcal.toLocaleString()+'</td></tr>'
-    ).join("");
+    tbody.innerHTML = rows.map(a=>{
+      const ev = evaluateActivity(a);
+      return '<tr data-id="'+(a.id!=null?a.id:"")+'" title="点击查看活动详情">'+
+        '<td>'+a.date+'</td><td><span class="tag">'+a.title+'</span><span class="coach-badge coach-'+ev.level+'">'+ev.title+'</span></td>'+
+        '<td class="num">'+a.km.toFixed(2)+'</td><td class="num">'+a.time+'</td>'+
+        '<td class="num">'+a.pace+'</td><td class="num">'+a.elev+'</td><td class="num">'+a.kcal.toLocaleString()+'</td></tr>';
+    }).join("");
   }
   document.querySelectorAll("#activityTable th").forEach(th=>{
     th.addEventListener("click",()=>{
@@ -1342,6 +1481,16 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
 
   function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
+  function coachHtml(a) {
+    const e = evaluateActivity(a);
+    const cls = e.level === "good" ? "good" : e.level;
+    return '<div class="coach-card '+cls+'">'
+      +'<div class="cc-head"><span class="cc-title">'+e.title+'</span><span class="cc-tag">'+KIND_LABEL[e.kind]+' · '+e.deltaText+'</span></div>'
+      +'<div class="cc-meta">参考区间 '+e.ref+' · 比赛目标 '+GOAL.finish+'（'+TRAINING_PACE.mp+'）</div>'
+      +'<div class="cc-summary">'+e.summary+'</div>'
+      +'<div class="cc-focus-title">需要改善的重点</div><ul>'+e.focus.map(f=>'<li>'+f+'</li>').join('')+'</ul></div>';
+  }
+
   function wgs84ToGcj02(lng, lat) {
     const a = 6378245.0, ee = 0.00669342162296594323;
     function outOfChina(lng, lat){ return (lng<72.004||lng>137.8347)||(lat<0.8293||lat>55.8271); }
@@ -1470,6 +1619,7 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       '<div class="modal-kpi"><div class="lab">'+k.lab+'</div><div class="val">'+k.val+(k.unit?'<small>'+k.unit+'</small>':'')+'</div></div>'
     ).join("")+'</div>';
 
+    html += '<div class="modal-sec-title">训练评价 · 改善重点</div>' + coachHtml(a);
     html += '<div class="modal-sec-title">每公里分段</div>' + splitsHtml(a);
 
     html += '<div class="modal-sec-title">心率与轨迹</div><div class="modal-grid">'
