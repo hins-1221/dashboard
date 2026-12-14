@@ -217,6 +217,11 @@
     .step-recovery { background:#dcfce7; color:#166534; }
     .step-cooldown { background:#f3e8ff; color:#7e22ce; }
     .step-other { background:#f1f5f9; color:#475569; }
+    .steps-filter { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; }
+    .steps-filter-btn { border:1px solid var(--border); background:var(--card); color:var(--muted); border-radius:999px; padding:4px 11px; font-size:12px; line-height:1.4; cursor:pointer; }
+    .steps-filter-btn:hover { border-color:var(--primary); color:var(--primary); }
+    .steps-filter-btn.active { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:700; }
+    .steps-summary { font-size:12px; color:var(--muted); margin-bottom:8px; }
     .split-fast { color: #047857; font-weight: 600; }
     .split-slow { color: #b45309; font-weight: 600; }
     .modal-grid { display: grid; gap: 18px; grid-template-columns: 1fr 1fr; }
@@ -1572,27 +1577,80 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     return "other";
   }
 
+  const STEP_MODES = [
+    {key:"all", label:"全部"},
+    {key:"interval", label:"仅跑步"},
+    {key:"warmup", label:"热身"},
+    {key:"recovery", label:"恢复"},
+    {key:"cooldown", label:"放松"},
+    {key:"other", label:"其他"}
+  ];
+
+  function stepModes(steps){
+    const counts = {};
+    steps.forEach(s=>{ const k=stepClass(s.phase||"其他"); counts[k]=(counts[k]||0)+1; });
+    return STEP_MODES.filter(m=>m.key==="all" || counts[m.key]).map(m=>({
+      key:m.key, label:m.label, count:m.key==="all"?steps.length:counts[m.key]
+    }));
+  }
+
+  function stepSummary(list){
+    const km = list.reduce((s,x)=>s+(+x.km||0),0);
+    const sec = list.reduce((s,x)=>s+(+x.sec||0),0);
+    return {n:list.length, km:km, sec:sec, pace:km>0?sec/km:0};
+  }
+
+  function stepSummaryText(list){
+    const v = stepSummary(list);
+    return "显示 "+v.n+" 个环节 · "+v.km.toFixed(2)+" km · "+(v.sec?fmtSec(v.sec):"—")
+      +" · 平均配速 "+(v.pace?fmtPace(v.pace)+"/km":"—");
+  }
+
+  function applyStepFilter(root, mode){
+    const rows = Array.prototype.slice.call(root.querySelectorAll("#stepsTableBody tr"));
+    const picked = [];
+    rows.forEach(tr=>{
+      const show = mode==="all" || tr.getAttribute("data-step-cls")===mode;
+      tr.style.display = show ? "" : "none";
+      if (show) picked.push({km:tr.getAttribute("data-km"), sec:tr.getAttribute("data-sec")});
+    });
+    const summary = root.querySelector("#stepsSummary");
+    if (summary) summary.textContent = stepSummaryText(picked);
+    const box = root.querySelector("#stepsFilterBox");
+    if (box) Array.prototype.slice.call(box.querySelectorAll("button[data-step-filter]")).forEach(b=>{
+      b.classList.toggle("active", b.getAttribute("data-step-filter")===mode);
+    });
+    return {shown:picked.length, total:rows.length};
+  }
+
   function stepsHtml(a) {
     const steps = (a && Array.isArray(a.steps)) ? a.steps : [];
     if (!steps.length) return '<div class="empty-note">该活动未记录结构化环节数据（热身 / 跑步 / 恢复）</div>';
+    const modes = stepModes(steps);
     const rows = steps.map(s=>{
       const phase = s.phase || "其他";
       const cls = stepClass(phase);
       const name = s.name && s.name !== phase ? s.name : phase;
       const note = s.note ? '<div style="font-size:11px;color:var(--muted);margin-top:2px">'+esc(s.note)+'</div>' : '';
-      return '<tr><td><span class="step-phase step-'+cls+'">'+esc(phase)+'</span></td>'
+      return '<tr data-step-cls="'+cls+'" data-km="'+(s.km||0)+'" data-sec="'+(s.sec||0)+'"><td><span class="step-phase step-'+cls+'">'+esc(phase)+'</span></td>'
         +'<td>'+esc(name)+note+'</td>'
         +'<td>'+(s.km!=null?s.km.toFixed(2):"—")+'</td>'
         +'<td>'+(s.sec!=null?fmtSec(s.sec):"—")+'</td>'
         +'<td>'+(s.pace?fmtPace(s.pace):"—")+'</td>'
         +'<td>'+(s.hr!=null?s.hr:"—")+'</td></tr>';
     }).join("");
-    const phases = steps.map(s=>s.phase||"其他").join(" → ");
-    return '<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">共 '+steps.length+' 个环节：'+esc(phases)+'</div>'
-      +'<div style="overflow-x:auto"><table class="split-table"><thead><tr>'
+    let html = "";
+    if (modes.length > 1) {
+      html += '<div class="steps-filter" id="stepsFilterBox">'
+        + modes.map((m,i)=>'<button type="button" class="steps-filter-btn'+(i===0?' active':'')+'" data-step-filter="'+m.key+'">'+m.label+' '+m.count+'</button>').join("")
+        + '</div>';
+    }
+    html += '<div class="steps-summary" id="stepsSummary">'+stepSummaryText(steps)+'</div>';
+    html += '<div style="overflow-x:auto"><table class="split-table"><thead><tr>'
       +'<th>环节</th><th>名称 / 目标</th><th class="num">距离(km)</th><th class="num">用时</th>'
       +'<th class="num">配速(/km)</th><th class="num">心率(bpm)</th>'
-      +'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+      +'</tr></thead><tbody id="stepsTableBody">'+rows+'</tbody></table></div>';
+    return html;
   }
 
   function hrSvg(d){
@@ -1706,6 +1764,11 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     if (!panel) return;
     const collapsed = panel.classList.toggle("collapsed");
     collapseBtn.textContent = collapsed ? "展开" : "收起";
+  });
+  bodyEl.addEventListener("click", function(e){
+    const btn = e.target.closest("button[data-step-filter]");
+    if (!btn || !bodyEl.contains(btn)) return;
+    applyStepFilter(bodyEl, btn.getAttribute("data-step-filter") || "all");
   });
   closeBtn.addEventListener("click", closeDetail);
   mask.addEventListener("click", function(e){ if (e.target === mask) closeDetail(); });
