@@ -252,6 +252,11 @@
     .adj-up { color: #047857; font-weight: 700; }
     .adj-down { color: #b45309; font-weight: 700; }
     .adj-flat { color: var(--muted); }
+    .plan-days { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px 12px; font-size: 11px; line-height: 1.4; }
+    .plan-day-row { white-space: nowrap; }
+    .plan-day-row .pd-label { display: inline-block; min-width: 28px; font-weight: 700; color: var(--primary-dark); }
+    .plan-day-row .pd-pace { color: #0f766e; font-weight: 600; }
+    .plan-cap { display:inline-block; margin-left:6px; padding:0 6px; border-radius:999px; background:#ecfdf5; color:#047857; font-size:10px; font-weight:700; }
     @media (max-width: 860px) { .plan-info { grid-template-columns: 1fr; } .plan-phases { grid-template-columns: repeat(2,minmax(0,1fr)); } }
     @media (max-width: 640px) {
       header { padding: 22px 18px; }
@@ -357,7 +362,7 @@
     </div>
     <div class="card" style="margin-top:16px;overflow-x:auto;">
       <h3 style="margin:0 0 4px;font-size:15px;">逐周计划明细</h3>
-      <p style="margin:0 0 12px;font-size:12px;color:var(--muted);">比赛日 2027-02-28（周日）为终点倒推；调整列显示相对基准的增减</p>
+      <p style="margin:0 0 12px;font-size:12px;color:var(--muted);">比赛日 2027-02-28（周日）为终点倒推；周一至周五每天总距离不超过 11 km，长距离安排在周末；平日峰值列用于核对上限</p>
       <table class="plan-table" id="planTable"></table>
     </div>
 
@@ -753,24 +758,34 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
 (function renderTrainingPlan(){
   const RACE = "2027-02-28", START = "2026-12-14";
   const BASE = [38,46,54,60,66,72,76,70,56,40,26];
+  const PACE = {
+    recovery: `5'15"–5'45"/km`,
+    easy: `5'10"–5'40"/km`,
+    hill: `4'25"–4'50"/km`,
+    tempo: `3'50"–4'00"/km`,
+    mp: `3'55"–4'09"/km`,
+    interval: `3'35"–3'48"/km`,
+    activation: `3'58"–4'08"/km`,
+    longEasy: `5'00"–5'30"/km`
+  };
   const PHASES = [
-    {name:"基础期",from:1,to:3,color:"#2563eb",focus:"恢复重建有氧，4×100m 加速跑与坡道"},
-    {name:"强化期",from:4,to:5,color:"#06b6d4",focus:"节奏跑 + 长距离嵌入马拉松配速段"},
-    {name:"巅峰期",from:6,to:8,color:"#f59e0b",focus:"间歇训练 + 32km 专项长距离，冲击目标配速"},
-    {name:"减量期",from:9,to:11,color:"#10b981",focus:"逐步减量保持触感，赛前充能"}
+    {name:"基础期",from:1,to:3,color:"#2563eb",focus:`恢复重建有氧（${PACE.easy}），4×100m 加速跑与坡道（${PACE.hill}）`},
+    {name:"强化期",from:4,to:5,color:"#06b6d4",focus:`节奏跑（${PACE.tempo}）+ 长距离嵌入马拉松配速段（${PACE.mp}）`},
+    {name:"巅峰期",from:6,to:8,color:"#f59e0b",focus:`间歇训练（${PACE.interval}）+ 32km 专项长距离，末段 ${PACE.mp}`},
+    {name:"减量期",from:9,to:11,color:"#10b981",focus:`逐步减量保持触感，轻松跑（${PACE.easy}）与赛前激活（${PACE.activation}）`}
   ];
   const DETAIL = [
-    {long:"14 km",key:"恢复性有氧为主，4×100m 加速跑"},
-    {long:"16 km",key:"有氧慢跑 + 坡道 6×1min"},
-    {long:"18 km",key:"节奏跑入门 20min + 长距离"},
-    {long:"20 km",key:"3×10min 节奏跑，长距离末 4km 目标配速"},
-    {long:"22 km",key:"马拉松配速段末 6km + 轻松跑"},
-    {long:"26 km",key:"间歇 6×1km + 26km 长距离"},
-    {long:"30 km",key:"间歇 6×2km + 30km 长距离含配速段"},
-    {long:"32 km",key:"32km 专项长距离（末 16km 目标配速）"},
-    {long:"22 km",key:"减量，轻节奏跑保持触感"},
-    {long:"16 km",key:"赛前充能，3×1km 目标配速"},
-    {long:"比赛 42.2 km",key:"2027-02-28 全马正赛，按目标配速执行"}
+    {long:"14 km",key:`恢复性有氧（${PACE.recovery}），4×100m 加速跑`},
+    {long:"16 km",key:`有氧慢跑（${PACE.easy}）+ 坡道 6×1min（${PACE.hill}）`},
+    {long:"18 km",key:`节奏跑入门 20min（${PACE.tempo}）+ 长距离`},
+    {long:"20 km",key:`3×10min 节奏跑（${PACE.tempo}），长距离末 4km ${PACE.mp}`},
+    {long:"22 km",key:`马拉松配速段末 6km（${PACE.mp}）+ 轻松跑（${PACE.easy}）`},
+    {long:"26 km",key:`间歇 6×1km（${PACE.interval}）+ 26km 长距离`},
+    {long:"30 km",key:`间歇 6×2km（${PACE.interval}）+ 30km 长距离含 ${PACE.mp} 段`},
+    {long:"32 km",key:`32km 专项长距离（末 16km ${PACE.mp}）`},
+    {long:"22 km",key:`减量，轻节奏跑（${PACE.tempo}）保持触感`},
+    {long:"16 km",key:`赛前充能，3×1km ${PACE.activation}`},
+    {long:"比赛 42.2 km",key:`2027-02-28 全马正赛，按 ${PACE.mp} 执行`}
   ];
   const pad2 = n => String(n).padStart(2,"0");
   const dstr = d => d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate());
@@ -802,6 +817,63 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     const weight = (lastDone && offset>=1) ? (decay[offset-1]||0) : 0;
     w.plan = Math.round(w.base*(1+(factor-1)*weight));
   });
+
+  const parseLongKm = s => { const m=String(s||"").match(/([0-9]+(?:\.[0-9]+)?)/); return m?+m[1]:0; };
+  const capWeekday = n => Math.max(0, Math.min(11, n));
+  function buildDays(w){
+    const longKm = parseLongKm(DETAIL[w.idx-1].long);
+    const isRace = w.idx === weeks.length;
+    const rest = Math.max(0, w.plan - (isRace ? 0 : longKm));
+    const satKm = isRace ? 0 : Math.min(9, Math.max(2, Math.round(rest*0.16)));
+    const weekdayTotal = Math.max(0, rest - satKm);
+    const weights = [0.72,1.14,0.86,1.08,0.90];
+    const sumW = weights.reduce((a,b)=>a+b,0);
+    let vals = weights.map(x => Math.round(weekdayTotal*x/sumW*2)/2);
+    vals = vals.map(capWeekday);
+    for (let guard=0; guard<80; guard++) {
+      const diff = weekdayTotal - vals.reduce((a,b)=>a+b,0);
+      if (Math.abs(diff)<0.25) break;
+      const step = diff>0 ? 0.5 : -0.5;
+      let i=0;
+      if (step<0) {
+        let maxI=-1, maxV=-1;
+        vals.forEach((v,idx)=>{ if (v>0 && v>maxV) { maxV=v; maxI=idx; } });
+        i = maxI>=0 ? maxI : 0;
+      } else {
+        let minI=-1, minV=999;
+        vals.forEach((v,idx)=>{ if (v<11 && v<minV) { minV=v; minI=idx; } });
+        i = minI>=0 ? minI : 0;
+      }
+      vals[i] = capWeekday(vals[i]+step);
+    }
+    const phaseName = w.phase ? w.phase.name : "";
+    const tue = phaseName==="巅峰期" ? {t:"间歇训练",pace:PACE.interval} : {t:"节奏跑 3×10min",pace:PACE.tempo};
+    const thu = phaseName==="基础期" ? {t:"坡道 6×1min",pace:PACE.hill}
+      : phaseName==="强化期" ? {t:"马拉松配速段",pace:PACE.mp}
+      : phaseName==="巅峰期" ? {t:"间歇专项",pace:PACE.interval}
+      : {t:"轻节奏跑",pace:PACE.tempo};
+    const types = [
+      {t:"恢复有氧",pace:PACE.recovery},
+      tue,
+      {t:"轻松跑",pace:PACE.easy},
+      thu,
+      {t:"放松跑 + 4×100m",pace:PACE.easy}
+    ];
+    const days = ["一","二","三","四","五"].map((d,i)=>({
+      label:"周"+d, km:vals[i], type:types[i].t, pace:types[i].pace, weekday:true
+    }));
+    days.push(satKm>0
+      ? {label:"周六",km:satKm,type:"轻松恢复跑",pace:PACE.recovery,weekday:false}
+      : {label:"周六",km:0,type:"休息 / 赛前放松",pace:"—",weekday:false});
+    days.push({
+      label:"周日", km:longKm,
+      type:isRace ? "全马正赛" : "长距离专项",
+      pace:isRace ? PACE.mp : (w.idx>=4 ? PACE.mp+"（末段）" : PACE.longEasy),
+      weekday:false
+    });
+    return days;
+  }
+  weeks.forEach(w=>{ w.days = buildDays(w); });
 
   const byDate = activities.slice().sort((a,b)=>b.date.localeCompare(a.date));
   const marathonRuns = byDate.filter(a=>+a.km>=40).slice(0,3);
@@ -877,6 +949,7 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     const rows=[
       ["目标成绩区间","2:45:00 – 2:55:00"],
       ["目标配速带","3'55\" – 4'09\"/km"],
+      ["周一至周五单日上限","11 km（长距离在周末）"],
       ["近期"+(marathonRuns.length>=2?"全马":"长距离")+"配速", longPace?fmtPace2(longPace)+"（"+pool.length+" 次加权）":"—"],
       ["按当前状态预测完赛", predictSec?fmtClock(predictSec):"—"],
       ["距目标配速中值", gap==null?"—":(gap<=0?"已达标 "+Math.abs(gap).toFixed(0)+" 秒/km":"慢 "+gap.toFixed(0)+" 秒/km")]
@@ -893,21 +966,28 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     const adjMsg = lastDone
       ? "第 "+lastDone.idx+" 周实际 "+lastDone.actual.toFixed(1)+"/"+lastDone.base+" km，完成率 "+Math.round(ratio*100)+"%，后续 4 周按 "+Math.round((factor-1)*100)+"% 幅度逐周衰减调整。"
       : "尚无已完成周，暂按基准计划执行；首个完整周结束后自动启用完成率校准。";
-    note.innerHTML=msg+"<br>"+adjMsg+"<br>规则：完成率 ≥105% 加量、&lt;85% 减量并取消质量课；连续两周偏低则放宽目标配速约 6 秒/km。";
+    note.innerHTML=msg+"<br>"+adjMsg+"<br>规则：完成率 ≥105% 加量、&lt;85% 减量并取消质量课；连续两周偏低则放宽目标配速约 6 秒/km。每日分配固定约束：周一至周五每天总距离 ≤11 km，超出部分放到周六或周日长距离；训练重点已标注各课具体配速。";
   }
 
   const tbl=document.getElementById("planTable");
   if (tbl) {
-    let h='<thead><tr><th>周次</th><th>日期区间</th><th>阶段</th><th class="num">计划 km</th><th class="num">实际 km</th><th>长距离</th><th>训练重点</th><th class="num">调整</th></tr></thead><tbody>';
+    let h='<thead><tr><th>周次</th><th>日期区间</th><th>阶段</th><th class="num">计划 km</th><th class="num">实际 km</th><th>长距离</th><th>训练重点 / 配速（每日安排）</th><th class="num">平日峰值</th><th class="num">调整</th></tr></thead><tbody>';
     weeks.forEach(w=>{
       const diff=w.plan-w.base;
       const adj=diff>0?'<span class="adj-up">+'+diff+'</span>':(diff<0?'<span class="adj-down">'+diff+'</span>':'<span class="adj-flat">基准</span>');
       const tag='<span class="plan-tag" style="background:'+w.phase.color+'">'+w.phase.name+'</span>';
       const cls=w.status==="cur"?'cur':(w.status==="done"?'done':'');
+      const dayHtml = w.days.map(d=>{
+        const kmText = d.km>0 ? d.km.toFixed(1)+"km " : "";
+        return '<div class="plan-day-row"><span class="pd-label">'+d.label+'</span> '+kmText+d.type+' <span class="pd-pace">'+d.pace+'</span></div>';
+      }).join("");
+      const peak = Math.max.apply(null, w.days.filter(d=>d.weekday).map(d=>d.km));
+      const raceNote = w.idx===weeks.length ? ' <span style="color:#b45309;font-size:11px">不含比赛</span>' : '';
       h+='<tr class="'+cls+'"><td><b>W'+w.idx+'</b>'+(w.status==="cur"?' <span style="color:#1e40af;font-size:11px">当前</span>':'')+'</td>'+
         '<td>'+w.s.slice(5)+' ~ '+w.e.slice(5)+'</td><td>'+tag+'</td>'+
-        '<td class="num"><b>'+w.plan+'</b></td><td class="num">'+(w.actual>0?w.actual.toFixed(1):"—")+'</td>'+
-        '<td>'+DETAIL[w.idx-1].long+'</td><td style="color:var(--muted)">'+DETAIL[w.idx-1].key+'</td><td class="num">'+adj+'</td></tr>';
+        '<td class="num"><b>'+w.plan+'</b>'+raceNote+'</td><td class="num">'+(w.actual>0?w.actual.toFixed(1):"—")+'</td>'+
+        '<td>'+DETAIL[w.idx-1].long+'</td><td><div class="plan-days">'+dayHtml+'</div></td>'+
+        '<td class="num"><span class="plan-cap">≤11</span> '+peak.toFixed(1)+'</td><td class="num">'+adj+'</td></tr>';
     });
     tbl.innerHTML=h+'</tbody>';
   }
