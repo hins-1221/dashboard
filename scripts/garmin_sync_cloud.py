@@ -33,7 +33,7 @@ def ensure_fitparse():
 BASE = "https://personal.connectapi.garmin.cn"
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 OUT = "garmin_dashboard_data.js"
-DETAIL_LIMIT = 20      # number of recent activities enriched with HR/GPS curves
+DETAIL_LIMIT = None    # None = keep HR/GPS for every activity in the year
 MAX_POINTS = 260       # downsample cap per HR/GPS series (keeps data file small)
 SPLIT_MIN_M = 100      # ignore a partial final km shorter than this
 
@@ -537,8 +537,8 @@ def extract_detail_series(det):
 
 
 def build_details(activities, token):
-    """Enrich EVERY activity with per-km splits; add HR/GPS series to the most
-    recent DETAIL_LIMIT activities. One FIT download per activity.
+    """Enrich EVERY activity with per-km splits and, unless DETAIL_LIMIT is set,
+    HR/GPS series for the whole year. One FIT download per activity.
 
     Mutates each activity in place by adding a 'splits' key, and returns the
     details array (HR/GPS curves) used by the detail panel.
@@ -550,7 +550,7 @@ def build_details(activities, token):
         if aid is None:
             a["splits"] = []
             continue
-        want_series = i < DETAIL_LIMIT
+        want_series = (DETAIL_LIMIT is None or i < DETAIL_LIMIT)
         src = ""
         hr, gps = [], []
         splits, steps = [], []
