@@ -8,7 +8,8 @@ on:
       - 'scripts/**'
       - '.github/workflows/**'
   schedule:
-    - cron: '0 0 * * *'
+    # UTC 22:00 = 北京时间次日 06:00，提前 2 小时为 GitHub Actions 排队延迟留缓冲
+    - cron: '0 22 * * *'
   workflow_dispatch:
 
 permissions:
