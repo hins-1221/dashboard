@@ -263,7 +263,7 @@ def compute_splits(records):
 
 
 INTENSITY_LABELS = {
-    0: "主动", 1: "休息", 2: "热身", 3: "放松",
+    0: "跑步", 1: "休息", 2: "热身", 3: "放松",
     4: "恢复", 5: "间歇", 6: "其他",
 }
 
@@ -274,7 +274,7 @@ def intensity_label(value):
     if isinstance(value, str):
         v = value.strip().lower().replace("_", "")
         mapping = {
-            "active": "主动", "rest": "休息", "warmup": "热身",
+            "active": "跑步", "rest": "休息", "warmup": "热身",
             "cooldown": "放松", "recovery": "恢复", "interval": "间歇", "other": "其他",
         }
         return mapping.get(v, value)
