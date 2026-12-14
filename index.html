@@ -345,18 +345,18 @@
     <div class="section-title">图表分析</div>
     <div class="chart-grid">
       <div class="card chart-card">
-        <h3>每次活动距离</h3>
-        <p class="sub">按日期排列，单位：公里</p>
+        <h3>每月跑量</h3>
+        <p class="sub">按月份汇总，单位：公里</p>
         <div class="chart-box" id="chartDistance"></div>
       </div>
       <div class="card chart-card">
         <h3>累计距离趋势</h3>
-        <p class="sub">从旧到新累计，单位：公里</p>
+        <p class="sub">按月底累计，单位：公里</p>
         <div class="chart-box" id="chartCumulative"></div>
       </div>
       <div class="card chart-card">
         <h3>平均配速趋势</h3>
-        <p class="sub">数值越低越快，单位：分/公里</p>
+        <p class="sub">每月加权平均，数值越低越快</p>
         <div class="chart-box" id="chartPace"></div>
       </div>
       <div class="card chart-card">
@@ -376,8 +376,8 @@
         </div>
       </div>
       <div class="card chart-card">
-        <h3>热量消耗</h3>
-        <p class="sub">按活动统计，单位：千卡</p>
+        <h3>每月热量消耗</h3>
+        <p class="sub">按月份汇总，单位：千卡</p>
         <div class="chart-box" id="chartCalories"></div>
       </div>
     </div>
@@ -868,13 +868,38 @@ function svgLine(id, labels, values, opts) {
 }
 
 const asc = activities.slice().reverse();
-svgBar("chartDistance", asc.map(a=>a.date.slice(5)), asc.map(a=>a.km), {color:"#2563eb", unit:" km", dec:2, max:50});
-let cum = 0;
-const cumValues = asc.map(a=>{ cum += a.km; return Number(cum.toFixed(2)); });
-svgLine("chartCumulative", asc.map(a=>a.date.slice(5)), cumValues, {color:"#0891b2", area:true, areaColor:"#cffafe", unit:" km", dec:1});
-svgLine("chartPace", asc.map(a=>a.date.slice(5)), asc.map(a=>a.paceSec/60), {color:"#7c3aed", unit:" 分/km", dec:2, min:4.0, max:5.2});
+// 按月份聚合，横坐标只显示月份，避免全年上百个活动的日期标签过密。
+function monthlyAggregate(list) {
+  const map = {};
+  list.forEach(a => {
+    const key = String(a.date || "").slice(0, 7); // YYYY-MM
+    if (!key) return;
+    if (!map[key]) map[key] = { km: 0, sec: 0, kcal: 0 };
+    map[key].km += a.km || 0;
+    map[key].sec += a.sec || 0;
+    map[key].kcal += a.kcal || 0;
+  });
+  const keys = Object.keys(map).sort();
+  let cum = 0;
+  return keys.map(k => {
+    const g = map[k];
+    cum += g.km;
+    return {
+      label: Number(k.slice(5, 7)) + "月",
+      km: Number(g.km.toFixed(1)),
+      cum: Number(cum.toFixed(1)),
+      pace: g.km > 0 ? g.sec / g.km : 0, // 秒/公里（按距离加权）
+      kcal: g.kcal
+    };
+  });
+}
+const monthly = monthlyAggregate(asc);
+const mLabels = monthly.map(m => m.label);
+svgBar("chartDistance", mLabels, monthly.map(m => m.km), {color:"#2563eb", unit:" km", dec:1});
+svgLine("chartCumulative", mLabels, monthly.map(m => m.cum), {color:"#0891b2", area:true, areaColor:"#cffafe", unit:" km", dec:1});
+svgLine("chartPace", mLabels, monthly.map(m => Number((m.pace/60).toFixed(2))), {color:"#7c3aed", unit:" 分/km", dec:2});
 svgLine("chartVo2", vo2Labels, vo2Values, {color:"#10b981", area:true, areaColor:"#d1fae5", unit:" ml/kg/min", dec:1, min:55, max:62});
-svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:"#f59e0b", unit:" kcal", dec:0, max:2800});
+svgBar("chartCalories", mLabels, monthly.map(m => m.kcal), {color:"#f59e0b", unit:" kcal", dec:0});
 
 (function renderMonthlyCalendar(){
   const summaryEl = document.getElementById("monthSummary");
