@@ -600,6 +600,53 @@ def build_details(activities, token):
     return details
 
 
+RACE_DATE = "2026-12-20"
+RACE_BIB = "A10960"
+RACE_GUNS = ["07:00", "07:10", "07:20", "07:30"]
+WMO_TEXT = {
+    0: "晴", 1: "大部晴朗", 2: "局部多云", 3: "阴",
+    45: "雾", 48: "冻雾", 51: "小毛毛雨", 53: "毛毛雨", 55: "浓毛毛雨",
+    61: "小雨", 63: "中雨", 65: "大雨", 71: "小雪", 73: "中雪", 75: "大雪",
+    80: "小阵雨", 81: "阵雨", 82: "强阵雨", 95: "雷阵雨", 96: "雷阵雨伴冰雹", 99: "强雷暴伴冰雹",
+}
+
+
+def fetch_race_weather():
+    """Fetch the race-day forecast for Guangzhou (Tianhe start area).
+    Open-Meteo is free and needs no key. Returns None on any failure so the
+    front-end can fall back to its bundled snapshot."""
+    url = (
+        "https://api.open-meteo.com/v1/forecast"
+        "?latitude=23.1291&longitude=113.2644"
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min,"
+        "precipitation_probability_max,wind_speed_10m_max"
+        "&start_date=" + RACE_DATE + "&end_date=" + RACE_DATE +
+        "&timezone=Asia%2FShanghai"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "garmin-dashboard-sync"})
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        daily = payload.get("daily") or {}
+        if not daily.get("time"):
+            return None
+        code = int((daily.get("weather_code") or [0])[0])
+        return {
+            "date": RACE_DATE,
+            "condition": WMO_TEXT.get(code, "天气 code %d" % code),
+            "code": code,
+            "maxC": (daily.get("temperature_2m_max") or [None])[0],
+            "minC": (daily.get("temperature_2m_min") or [None])[0],
+            "rainPct": (daily.get("precipitation_probability_max") or [None])[0],
+            "windKmh": (daily.get("wind_speed_10m_max") or [None])[0],
+            "fetchedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
+            "source": "Open-Meteo",
+        }
+    except Exception as exc:
+        print("RACE_WEATHER_FAIL %s" % type(exc).__name__)
+        return None
+
+
 def main():
     key = os.environ.get("GARMIN_KEY", "").strip()
     if not key or "REPLACE" in key.upper():
@@ -622,12 +669,24 @@ def main():
     details = build_details(activities, token)
     split_count = sum(len(a.get("splits", [])) for a in activities)
     step_count = sum(len(a.get("steps", [])) for a in activities)
-    print("SHAPE acts=%d vo2=%d hrv=%d details=%d splits=%d steps=%d" % (
-        len(activities), len(vo2), len(hrv), len(details), split_count, step_count))
+    race_weather = fetch_race_weather()
+    print("SHAPE acts=%d vo2=%d hrv=%d details=%d splits=%d steps=%d weather=%s" % (
+        len(activities), len(vo2), len(hrv), len(details), split_count, step_count,
+        "ok" if race_weather else "fallback"))
 
     data = {
         "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "source": "garmin_personal_api",
+        "race": {
+            "name": "2026 广汽丰田广州马拉松",
+            "date": RACE_DATE,
+            "bib": RACE_BIB,
+            "guns": RACE_GUNS,
+            "start": "天河体育中心",
+            "finish": "海心沙星光大道",
+            "limitHours": 6,
+            "weather": race_weather,
+        },
         "activities": activities,
         "vo2": vo2,
         "hrv": hrv,
