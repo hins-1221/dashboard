@@ -10,6 +10,8 @@ on:
   schedule:
     # UTC 22:00 = 北京时间次日 06:00，提前 2 小时为 GitHub Actions 排队延迟留缓冲
     - cron: '0 22 * * *'
+    # UTC 08:00 = 北京时间 16:00，下午这场同样提前 2 小时，目标赶在 18:00 前更新
+    - cron: '0 8 * * *'
   workflow_dispatch:
 
 permissions:
