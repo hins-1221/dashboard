@@ -261,22 +261,185 @@ def compute_splits(records):
     return splits
 
 
-def parse_fit(zip_bytes):
-    """Return (hr, gps, splits, status) parsed from a Garmin activity FIT-in-ZIP file."""
+INTENSITY_LABELS = {
+    0: "主动", 1: "休息", 2: "热身", 3: "放松",
+    4: "恢复", 5: "间歇", 6: "其他",
+}
+
+
+def intensity_label(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        v = value.strip().lower().replace("_", "")
+        mapping = {
+            "active": "主动", "rest": "休息", "warmup": "热身",
+            "cooldown": "放松", "recovery": "恢复", "interval": "间歇", "other": "其他",
+        }
+        return mapping.get(v, value)
+    try:
+        return INTENSITY_LABELS.get(int(value), str(value))
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def step_target_text(ws):
+    target = str(ws.get("target_type") or "").lower().replace("_", "")
+    low = number(ws.get("custom_target_value_low"))
+    high = number(ws.get("custom_target_value_high"))
+    val = number(ws.get("target_value"))
+    if low is not None or high is not None:
+        if target in ("speed", "targetspeed"):
+            def sp(v):
+                return round(1000 / v) if v and v > 0 else None
+            lo, hi = sp(low), sp(high)
+            if lo and hi:
+                return "%s–%s/km" % (fmt_pace_text(lo), fmt_pace_text(hi))
+        return "%s–%s" % (low if low is not None else "—", high if high is not None else "—")
+    if val is not None:
+        return "目标区间 %d" % round(val)
+    return ""
+
+
+def fmt_pace_text(sec):
+    sec = int(round(sec))
+    return "%d'%02d\"" % (sec // 60, sec % 60)
+
+
+def parse_workout_steps(fit):
+    """Read Workout Step messages from an activity FIT file."""
+    out = {}
+    order = 0
+    for msg in fit.get_messages("workout_step"):
+        d = {}
+        for rec in msg:
+            d[rec.name] = rec.value
+        raw_idx = d.get("message_index")
+        if isinstance(raw_idx, dict):
+            raw_idx = first(raw_idx, "index", "message_index")
+        idx = number(raw_idx)
+        if idx is None:
+            continue
+        idx = int(idx)
+        intensity = intensity_label(d.get("intensity")) or "其他"
+        out[idx] = {
+            "idx": idx,
+            "order": order,
+            "name": str(d.get("wkt_step_name") or d.get("step_name") or "").strip(),
+            "phase": intensity,
+            "duration_type": str(d.get("duration_type") or ""),
+            "duration_value": number(d.get("duration_value")),
+            "target": step_target_text(d),
+            "notes": str(d.get("notes") or "").strip(),
+        }
+        order += 1
+    return out
+
+
+def infer_phase(i, total, title, pace):
+    if total <= 1:
+        return "整段"
+    if i == 0:
+        return "热身"
+    if i == total - 1:
+        return "放松"
+    if any(k in str(title) for k in ("亚索", "间歇", "800", "1000", "速度")):
+        return "间歇" if i % 2 == 1 else "恢复"
+    return "第 %d 段" % (i + 1)
+
+
+def parse_laps(fit, wsteps, title):
+    """Read Lap messages and join them to workout steps when present."""
+    laps = []
+    order = 0
+    for msg in fit.get_messages("lap"):
+        d = {}
+        for rec in msg:
+            d[rec.name] = rec.value
+        st = first(d, "start_time", "timestamp")
+        end = first(d, "timestamp", "start_time")
+        sec = number(first(d, "total_timer_time", "total_elapsed_time"))
+        if (sec is None or sec <= 0) and st and end:
+            try:
+                sec = (end - st).total_seconds()
+            except Exception:
+                sec = None
+        if sec and sec > 100000:
+            sec = sec / 1000.0
+        dist = number(first(d, "total_distance", "distance"))
+        km = round(dist / 1000.0, 2) if dist is not None else None
+        pace = round(sec / km) if sec and km else None
+        hr = number(first(d, "avg_heart_rate", "average_heart_rate"))
+        raw_step = first(d, "wkt_step_index", "workout_step_index", "step_index")
+        step_idx = number(raw_step)
+        ws = wsteps.get(int(step_idx)) if step_idx is not None else None
+        laps.append({
+            "order": order,
+            "start": st,
+            "sec": round(sec) if sec else None,
+            "km": km,
+            "pace": pace,
+            "hr": int(round(hr)) if hr is not None else None,
+            "ws": ws,
+        })
+        order += 1
+    if not laps:
+        return []
+    laps.sort(key=lambda x: (x["start"] is None, x["start"] if x["start"] else x["order"]))
+    structured = any(x["ws"] for x in laps)
+    is_interval = any(k in str(title) for k in ("亚索", "间歇", "800", "1000", "速度"))
+    if not structured and not is_interval:
+        return []
+    steps = []
+    for i, lap in enumerate(laps):
+        ws = lap["ws"] or {}
+        phase = ws.get("phase") or infer_phase(i, len(laps), title, lap["pace"])
+        name = ws.get("name") or phase
+        note = ws.get("notes") or ""
+        target = ws.get("target") or ""
+        if ws.get("duration_type") and ws.get("duration_value") is not None:
+            dt = ws["duration_type"].lower().replace("_", "")
+            dv = ws["duration_value"]
+            if "distance" in dt:
+                planned = "计划 %.2fkm" % (dv / 1000.0)
+            elif "time" in dt:
+                planned = "计划 %ds" % round(dv)
+            else:
+                planned = "计划 %s" % round(dv)
+        else:
+            planned = ""
+        extra = "；".join(x for x in (target, planned, note) if x)
+        steps.append({
+            "idx": i + 1,
+            "name": name,
+            "phase": phase,
+            "km": lap["km"],
+            "sec": lap["sec"],
+            "pace": lap["pace"],
+            "hr": lap["hr"],
+            "note": extra,
+        })
+    return steps
+
+
+def parse_fit(zip_bytes, title=""):
+    """Return (hr, gps, splits, steps, status) from a Garmin FIT-in-ZIP file."""
     if not ensure_fitparse():
-        return [], [], [], "fitparse_missing"
+        return [], [], [], [], "fitparse_missing"
     from fitparse import FitFile
     try:
         z = zipfile.ZipFile(io.BytesIO(zip_bytes))
     except Exception as exc:
-        return [], [], [], "zip_error:%s" % type(exc).__name__
+        return [], [], [], [], "zip_error:%s" % type(exc).__name__
     name = next((n for n in z.namelist() if n.lower().endswith(".fit")), None)
     if not name:
-        return [], [], [], "no_fit:%s" % z.namelist()[:3]
+        return [], [], [], [], "no_fit:%s" % z.namelist()[:3]
     hr, gps = [], []
     records = []
+    steps = []
     try:
         fit = FitFile(io.BytesIO(z.read(name)))
+        steps = parse_laps(fit, parse_workout_steps(fit), title)
         t0 = None
         for msg in fit.get_messages("record"):
             d = {}
@@ -299,9 +462,9 @@ def parse_fit(zip_bytes):
                     "heart_rate": hrv,
                 })
     except Exception as exc:
-        return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), [], "parse_error:%s" % type(exc).__name__
+        return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), [], [], "parse_error:%s" % type(exc).__name__
     splits = compute_splits(records)
-    return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), splits, "ok"
+    return downsample(hr, MAX_POINTS), downsample(gps, MAX_POINTS), splits, steps, "ok"
 
 
 def extract_detail_series(det):
@@ -348,24 +511,31 @@ def build_details(activities, token):
         want_series = i < DETAIL_LIMIT
         src = ""
         hr, gps = [], []
-        splits = []
-        # Primary source: FIT file (full-resolution HR + GPS + distance).
+        splits, steps = [], []
+        # Primary source: FIT file (full-resolution HR + GPS + distance + workout steps).
         try:
             zb = api_get_bytes("/download-service/files/activity/%s" % aid, token)
-            hr, gps, splits, src = parse_fit(zb)
+            hr, gps, splits, steps, src = parse_fit(zb, a.get("title", ""))
         except urllib.error.HTTPError as exc:
             src = "fit_http_%d" % exc.code
         except Exception as exc:
             src = "fit_err_%s" % type(exc).__name__
         # Always attach per-km splits to the activity (small payload).
         a["splits"] = splits
+        if steps:
+            a["steps"] = steps
+            print("STEPS %d/%d id=%s title=%s steps=%d phases=%s" % (
+                i + 1, total, aid, a.get("title"), len(steps),
+                [s.get("phase") for s in steps[:12]]))
         if not want_series:
             if (i % 10 == 0):
-                print("SPLIT %d/%d id=%s splits=%d src=%s" % (i + 1, total, aid, len(splits), src))
+                print("SPLIT %d/%d id=%s splits=%d steps=%d src=%s" % (
+                    i + 1, total, aid, len(splits), len(steps), src))
             continue
         # Recent activities: also keep HR/GPS series for the detail panel.
         rec = {"id": aid, "date": a.get("date"), "title": a.get("title"),
-               "km": a.get("km"), "hr": [], "gps": [], "splits": splits, "src": src}
+               "km": a.get("km"), "hr": [], "gps": [], "splits": splits,
+               "steps": steps, "src": src}
         rec["hr"], rec["gps"] = hr, gps
         if not rec["hr"] or not rec["gps"]:
             try:
@@ -383,8 +553,8 @@ def build_details(activities, token):
             except Exception as exc:
                 print("DIAG detail err id=%s type=%s" % (aid, type(exc).__name__))
         details.append(rec)
-        print("DETAIL %d/%d id=%s hr=%d gps=%d splits=%d src=%s" % (
-            i + 1, total, aid, len(rec["hr"]), len(rec["gps"]), len(splits), src))
+        print("DETAIL %d/%d id=%s hr=%d gps=%d splits=%d steps=%d src=%s" % (
+            i + 1, total, aid, len(rec["hr"]), len(rec["gps"]), len(splits), len(steps), src))
     return details
 
 
@@ -407,8 +577,9 @@ def main():
     hrv = normalize_hrv(hrv_raw)
     details = build_details(activities, token)
     split_count = sum(len(a.get("splits", [])) for a in activities)
-    print("SHAPE acts=%d vo2=%d hrv=%d details=%d splits=%d" % (
-        len(activities), len(vo2), len(hrv), len(details), split_count))
+    step_count = sum(len(a.get("steps", [])) for a in activities)
+    print("SHAPE acts=%d vo2=%d hrv=%d details=%d splits=%d steps=%d" % (
+        len(activities), len(vo2), len(hrv), len(details), split_count, step_count))
 
     data = {
         "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
@@ -425,8 +596,8 @@ def main():
     }
     with open(OUT, "w", encoding="utf-8") as handle:
         handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
-    print("OK activities=%d vo2=%d hrv=%d details=%d splits=%d" % (
-        len(activities), len(vo2), len(hrv), len(details), split_count))
+    print("OK activities=%d vo2=%d hrv=%d details=%d splits=%d steps=%d" % (
+        len(activities), len(vo2), len(hrv), len(details), split_count, step_count))
 
 
 if __name__ == "__main__":
