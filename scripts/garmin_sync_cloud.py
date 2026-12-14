@@ -600,6 +600,7 @@ def build_details(activities, token):
     return details
 
 
+# Guangzhou Marathon 2026-12-20: race metadata + race-day weather snapshot.
 RACE_DATE = "2026-12-20"
 RACE_BIB = "A10960"
 RACE_GUNS = ["07:00", "07:10", "07:20", "07:30"]
