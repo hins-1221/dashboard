@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Garmin Personal API sync for GitHub Actions. Reads key from GARMIN_KEY env var."""
+# Structured workouts: Workout Step + Lap messages preserve warm-up/run/recovery phases.
 import datetime as dt
 import io
 import json
