@@ -597,6 +597,19 @@ function evaluateActivity(a) {
     const qdRound = Math.round(qd);
     const qPrefix = stepPace ? "跑步环节" : "最快段";
     deltaText = Math.abs(qdRound) <= 3 ? qPrefix + "达标" : (qdRound < 0 ? qPrefix + "快 " + (-qdRound) + " 秒/km" : qPrefix + "慢 " + qdRound + " 秒/km");
+    // For structured intervals, measure pace fade using only the RUN steps.
+    // Whole-run km splits mix in slow warm-up/recovery/cooldown and give a false fade.
+    let intervalDrift = drift;
+    if (runSteps.length >= 4) {
+      const rps = runSteps.map(s => s.pace).filter(p => p > 0);
+      if (rps.length >= 4) {
+        const half = Math.floor(rps.length / 2);
+        const firstHalf = rps.slice(0, half), secondHalf = rps.slice(half);
+        const fa = firstHalf.reduce((x, y) => x + y, 0) / firstHalf.length;
+        const la = secondHalf.reduce((x, y) => x + y, 0) / secondHalf.length;
+        intervalDrift = la - fa;
+      }
+    }
     if (qd <= 8) {
       title = "间歇达标";
       summary = qLabel + " " + fmtPace(q) + " 已进入间歇目标区间 " + TRAINING_PACE.interval + "，本次速度能力满足训练要求。";
@@ -607,9 +620,11 @@ function evaluateActivity(a) {
       level = "bad"; title = "间歇强度不足";
       summary = qLabel + "仅 " + fmtPace(q) + "，比间歇目标慢 " + Math.round(qd) + " 秒/km，未有效刺激速度储备。";
     }
-    if (drift != null && drift > 18) {
+    if (intervalDrift != null && intervalDrift > 18) {
       if (level === "good") level = "warn";
-      focus.push("后 3km 比前 3km 慢 " + Math.round(drift) + " 秒/km，组间恢复不充分或配速前快后慢");
+      focus.push(runSteps.length >= 4
+        ? "后半程跑步段比前半程慢 " + Math.round(intervalDrift) + " 秒/km，组间恢复不充分或配速前快后慢"
+        : "后 3km 比前 3km 慢 " + Math.round(intervalDrift) + " 秒/km，组间恢复不充分或配速前快后慢");
     }
     focus.push("每组严格控制在 " + TRAINING_PACE.interval + "，组间慢跑 400m 不要提速");
     if (steps.length) {
