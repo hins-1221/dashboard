@@ -83,6 +83,10 @@
     .race-cell.bib { background:rgba(255,255,255,.95); color:#b91c1c; }
     .race-cell.bib .rl { color:#9a3412; opacity:1; }
     .race-cell.bib .rv { font-size:26px; letter-spacing:1px; }
+    .race-cell.gun { background:rgba(255,255,255,.95); color:#1d4ed8; }
+    .race-cell.gun .rl { color:#1e40af; opacity:1; }
+    .race-cell.gun .rv { font-size:22px; }
+    .race-cell.gun .rv small { font-size:13px; font-weight:650; }
     .race-foot { margin:14px 0 0; font-size:12px; opacity:.9; position:relative; z-index:1; }
     .badge {
       display: inline-block; padding: 2px 9px; border-radius: 999px;
@@ -730,7 +734,7 @@ const avgPace = totalSec / totalKm;
   if (!host) return;
   const fallback = {
     name: "2026 广汽丰田广州马拉松", date: "2026-12-20", bib: "A10960",
-    guns: ["07:00","07:10","07:20","07:30"], start: "天河体育中心",
+    guns: ["07:00","07:10","07:20","07:30"], myWave: "第一枪", myGun: "07:00", start: "天河体育中心",
     finish: "海心沙星光大道", limitHours: 6,
     weather: { condition: "阴天间多云，有小雨", maxC: 15, minC: 9, rainPct: null, windKmh: null,
                source: "广州市气象台（12-14 发布）", fetchedAt: null }
@@ -746,7 +750,10 @@ const avgPace = totalSec / totalKm;
 
   const temp = (w.maxC != null && w.minC != null)
     ? (w.minC + "–" + w.maxC) + "<small>℃</small>" : "—";
-  const gunText = Array.isArray(r.guns) ? r.guns.join(" / ") : "07:00";
+  const wave = r.myWave || "第一枪";
+  const myGun = r.myGun || (Array.isArray(r.guns) && r.guns.length ? r.guns[0] : "07:00");
+  const otherGuns = Array.isArray(r.guns) ? r.guns.filter(g => g !== myGun).join(" / ") : "";
+  const gunText = wave + " <small>" + myGun + "</small>";
   const cell = (label, value, cls) =>
     '<div class="race-cell' + (cls ? " " + cls : "") + '"><div class="rl">' + label + '</div><div class="rv">' + value + '</div></div>';
 
@@ -755,14 +762,15 @@ const avgPace = totalSec / totalKm;
     ' · 关门 ' + r.limitHours + ' 小时</div>' +
     '<div class="race-grid">' +
       cell("我的号码布", String(r.bib), "bib") +
-      cell("起跑时间（四枪）", gunText) +
+      cell("我的起跑时间", gunText, "gun") +
       cell("比赛日天气", w.condition || "—") +
       cell("气温", temp) +
       cell("降水概率 / 风速", (w.rainPct != null ? w.rainPct + "%" : "—") + " / " + (w.windKmh != null ? w.windKmh + " km/h" : "—")) +
     '</div>' +
     '<div class="race-foot">天气来源：' + (w.source || "—") +
     (w.fetchedAt ? ' · 更新于 ' + String(w.fetchedAt).replace("T", " ").slice(0,16) : '') +
-    ' · 具体发枪批次以号码布标注为准 · 目标 2:45–2:55（配速 3\'55"–4\'09"/km）</div>';
+    ' · 我在' + wave + ' ' + myGun + ' 发跑' + (otherGuns ? '（其余批次 ' + otherGuns + '）' : '') +
+    ' · 目标 2:45–2:55（配速 3\'55"–4\'09"/km）</div>';
   host.innerHTML = html;
 })();
 
