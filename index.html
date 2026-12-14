@@ -211,6 +211,12 @@
     .split-table th:first-child, .split-table td:first-child { text-align: left; }
     .split-table th { background: #f8fafc; color: var(--muted); font-weight: 600; }
     .split-bar { display: inline-block; height: 9px; border-radius: 5px; background: var(--primary); vertical-align: middle; margin-right: 8px; }
+    .step-phase { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap; }
+    .step-warmup { background:#dbeafe; color:#1e40af; }
+    .step-interval { background:#fee2e2; color:#b91c1c; }
+    .step-recovery { background:#dcfce7; color:#166534; }
+    .step-cooldown { background:#f3e8ff; color:#7e22ce; }
+    .step-other { background:#f1f5f9; color:#475569; }
     .split-fast { color: #047857; font-weight: 600; }
     .split-slow { color: #b45309; font-weight: 600; }
     .modal-grid { display: grid; gap: 18px; grid-template-columns: 1fr 1fr; }
@@ -491,7 +497,8 @@ if (live && Array.isArray(live.activities) && live.activities.length) {
       pace: fmtPace(a.paceSec || Math.round(a.sec / a.km)),
       elev: a.elev || 0,
       kcal: a.kcal || 0,
-      splits: Array.isArray(a.splits) ? a.splits : []
+      splits: Array.isArray(a.splits) ? a.splits : [],
+      steps: Array.isArray(a.steps) ? a.steps : []
     });
   });
 }
@@ -573,25 +580,41 @@ function evaluateActivity(a) {
   const focus = [];
 
   if (kind === "interval") {
-    const q = best || pace;
+    const steps = Array.isArray(a.steps) ? a.steps : [];
+    const runSteps = steps.filter(s => /间歇|跑步|主动/.test(s.phase || ""));
+    const runKm = runSteps.reduce((sum, s) => sum + (+s.km || 0), 0);
+    const stepPace = runKm > 0
+      ? Math.round(runSteps.reduce((sum, s) => sum + (s.pace || 0) * (+s.km || 0), 0) / runKm)
+      : null;
+    const q = stepPace || best || pace;
+    const qLabel = stepPace ? "跑步环节平均配速" : "最快公里";
     const qd = q - mid;
     const qdRound = Math.round(qd);
-    deltaText = Math.abs(qdRound) <= 3 ? "最快段达标" : (qdRound < 0 ? "最快段快 " + (-qdRound) + " 秒/km" : "最快段慢 " + qdRound + " 秒/km");
+    const qPrefix = stepPace ? "跑步环节" : "最快段";
+    deltaText = Math.abs(qdRound) <= 3 ? qPrefix + "达标" : (qdRound < 0 ? qPrefix + "快 " + (-qdRound) + " 秒/km" : qPrefix + "慢 " + qdRound + " 秒/km");
     if (qd <= 8) {
       title = "间歇达标";
-      summary = "最快公里 " + fmtPace(q) + " 已进入间歇目标区间 " + TRAINING_PACE.interval + "，本次速度能力满足训练要求。";
+      summary = qLabel + " " + fmtPace(q) + " 已进入间歇目标区间 " + TRAINING_PACE.interval + "，本次速度能力满足训练要求。";
     } else if (qd <= 25) {
       level = "warn"; title = "间歇略慢";
-      summary = "最快公里 " + fmtPace(q) + "，比间歇目标慢 " + Math.round(qd) + " 秒/km，强度接近但还不够。";
+      summary = qLabel + " " + fmtPace(q) + "，比间歇目标慢 " + Math.round(qd) + " 秒/km，强度接近但还不够。";
     } else {
       level = "bad"; title = "间歇强度不足";
-      summary = "最快公里仅 " + fmtPace(q) + "，比间歇目标慢 " + Math.round(qd) + " 秒/km，未有效刺激速度储备。";
+      summary = qLabel + "仅 " + fmtPace(q) + "，比间歇目标慢 " + Math.round(qd) + " 秒/km，未有效刺激速度储备。";
     }
     if (drift != null && drift > 18) {
       if (level === "good") level = "warn";
       focus.push("后 3km 比前 3km 慢 " + Math.round(drift) + " 秒/km，组间恢复不充分或配速前快后慢");
     }
     focus.push("每组严格控制在 " + TRAINING_PACE.interval + "，组间慢跑 400m 不要提速");
+    if (steps.length) {
+      const names = steps.map(s => s.phase || "其他");
+      const hasWarm = names.some(p => /热身/.test(p));
+      const hasRec = names.some(p => /恢复|休息|放松/.test(p));
+      focus.push(hasWarm && hasRec
+        ? "环节记录完整（" + names.join(" → ") + "），继续保持热身与组间恢复"
+        : "环节记录缺少" + (hasWarm ? "恢复/放松" : "热身与恢复") + "，下次确认手表已加载结构化训练");
+    }
     focus.push("对照比赛目标 " + GOAL.finish + "，间歇后 24–48 小时安排轻松跑促进恢复");
   } else if (kind === "race") {
     if (Math.abs(delta) <= 8) {
@@ -1541,6 +1564,37 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       +'</tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
 
+  function stepClass(phase) {
+    if (/热身|warm/i.test(phase)) return "warmup";
+    if (/间歇|跑步|主动|interval|active/i.test(phase)) return "interval";
+    if (/恢复|休息|recovery|rest/i.test(phase)) return "recovery";
+    if (/放松|cooldown/i.test(phase)) return "cooldown";
+    return "other";
+  }
+
+  function stepsHtml(a) {
+    const steps = (a && Array.isArray(a.steps)) ? a.steps : [];
+    if (!steps.length) return '<div class="empty-note">该活动未记录结构化环节数据（热身 / 跑步 / 恢复）</div>';
+    const rows = steps.map(s=>{
+      const phase = s.phase || "其他";
+      const cls = stepClass(phase);
+      const name = s.name && s.name !== phase ? s.name : phase;
+      const note = s.note ? '<div style="font-size:11px;color:var(--muted);margin-top:2px">'+esc(s.note)+'</div>' : '';
+      return '<tr><td><span class="step-phase step-'+cls+'">'+esc(phase)+'</span></td>'
+        +'<td>'+esc(name)+note+'</td>'
+        +'<td>'+(s.km!=null?s.km.toFixed(2):"—")+'</td>'
+        +'<td>'+(s.sec!=null?fmtSec(s.sec):"—")+'</td>'
+        +'<td>'+(s.pace?fmtPace(s.pace):"—")+'</td>'
+        +'<td>'+(s.hr!=null?s.hr:"—")+'</td></tr>';
+    }).join("");
+    const phases = steps.map(s=>s.phase||"其他").join(" → ");
+    return '<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">共 '+steps.length+' 个环节：'+esc(phases)+'</div>'
+      +'<div style="overflow-x:auto"><table class="split-table"><thead><tr>'
+      +'<th>环节</th><th>名称 / 目标</th><th class="num">距离(km)</th><th class="num">用时</th>'
+      +'<th class="num">配速(/km)</th><th class="num">心率(bpm)</th>'
+      +'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+  }
+
   function hrSvg(d){
     const hr = (d && Array.isArray(d.hr)) ? d.hr : [];
     if (hr.length < 2) return '<div class="empty-note">该活动暂无心率曲线数据</div>';
@@ -1620,6 +1674,10 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     ).join("")+'</div>';
 
     html += '<div class="modal-sec-title">训练评价 · 改善重点</div>' + coachHtml(a);
+    const stepData = (a.steps && a.steps.length) ? a.steps : ((d && d.steps) || []);
+    if (workoutKind(a) === "interval" || stepData.length) {
+      html += '<div class="modal-sec-title">训练环节 · 热身 / 跑步 / 恢复</div>' + stepsHtml({steps:stepData});
+    }
     html += '<div class="modal-sec-title">每公里分段</div>' + splitsHtml(a);
 
     html += '<div class="modal-sec-title">心率与轨迹</div><div class="modal-grid">'
