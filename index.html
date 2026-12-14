@@ -362,7 +362,7 @@
     </div>
     <div class="card" style="margin-top:16px;overflow-x:auto;">
       <h3 style="margin:0 0 4px;font-size:15px;">逐周计划明细</h3>
-      <p style="margin:0 0 12px;font-size:12px;color:var(--muted);">比赛日 2027-02-28（周日）为终点倒推；已按已有基础取消基础期，直接从强化期开始，平均月跑量校准到约 300km；周一至周五每天总距离不超过 11 km，长距离安排在周末</p>
+      <p style="margin:0 0 12px;font-size:12px;color:var(--muted);">比赛日 2027-02-28（周日）为终点倒推；已按已有基础取消基础期，直接从强化期开始，平均月跑量校准到约 300km；周日长距离后周一固定休息，周二至周五每天总距离不超过 11 km</p>
       <table class="plan-table" id="planTable"></table>
     </div>
 
@@ -823,25 +823,31 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     const longKm = parseLongKm(DETAIL[w.idx-1].long);
     const isRace = w.idx === weeks.length;
     const rest = Math.max(0, w.plan - longKm);
-    const satKm = isRace ? 0 : Math.min(9, Math.max(2, Math.round(rest*0.16)));
-    const weekdayTotal = Math.max(0, rest - satKm);
-    const weights = [0.72,1.14,0.86,1.08,0.90];
+    let satKm = isRace ? 0 : Math.min(9, Math.max(2, Math.round(rest*0.16)));
+    let weekdayTotal = Math.max(0, rest - satKm);
+    const maxWeekdayTotal = 44; // 周一固定休息，周二至周五每天最多 11km
+    if (weekdayTotal > maxWeekdayTotal) {
+      satKm += weekdayTotal - maxWeekdayTotal;
+      weekdayTotal = maxWeekdayTotal;
+    }
+    const weights = [0,1.14,0.86,1.08,0.90];
     const sumW = weights.reduce((a,b)=>a+b,0);
     let vals = weights.map(x => Math.round(weekdayTotal*x/sumW*10)/10);
     vals = vals.map(capWeekday);
+    vals[0] = 0;
     for (let guard=0; guard<200; guard++) {
       const diff = weekdayTotal - vals.reduce((a,b)=>a+b,0);
       if (Math.abs(diff)<0.05) break;
       const step = diff>0 ? 0.1 : -0.1;
-      let i=0;
+      let i=1;
       if (step<0) {
         let maxI=-1, maxV=-1;
-        vals.forEach((v,idx)=>{ if (v>0 && v>maxV) { maxV=v; maxI=idx; } });
-        i = maxI>=0 ? maxI : 0;
+        vals.forEach((v,idx)=>{ if (idx>0 && v>0 && v>maxV) { maxV=v; maxI=idx; } });
+        i = maxI>=0 ? maxI : 1;
       } else {
         let minI=-1, minV=999;
-        vals.forEach((v,idx)=>{ if (v<11 && v<minV) { minV=v; minI=idx; } });
-        i = minI>=0 ? minI : 0;
+        vals.forEach((v,idx)=>{ if (idx>0 && v<11 && v<minV) { minV=v; minI=idx; } });
+        i = minI>=0 ? minI : 1;
       }
       vals[i] = capWeekday(vals[i]+step);
     }
@@ -851,7 +857,7 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       : phaseName==="巅峰期" ? {t:"间歇专项",pace:PACE.interval}
       : {t:"轻节奏跑",pace:PACE.tempo};
     const types = [
-      {t:"恢复有氧",pace:PACE.recovery},
+      {t:"休息 / 长距离恢复",pace:"—"},
       tue,
       {t:"轻松跑",pace:PACE.easy},
       thu,
@@ -950,7 +956,8 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
       ["目标成绩区间","2:45:00 – 2:55:00"],
       ["目标配速带","3'55\" – 4'09\"/km"],
       ["计划折合月均",monthlyAvg+" km（目标约 300km）"],
-      ["周一至周五单日上限","11 km（长距离在周末）"],
+      ["周一安排","长距离后固定休息"],
+      ["周二至周五单日上限","11 km"],
       ["近期"+(marathonRuns.length>=2?"全马":"长距离")+"配速", longPace?fmtPace2(longPace)+"（"+pool.length+" 次加权）":"—"],
       ["按当前状态预测完赛", predictSec?fmtClock(predictSec):"—"],
       ["距目标配速中值", gap==null?"—":(gap<=0?"已达标 "+Math.abs(gap).toFixed(0)+" 秒/km":"慢 "+gap.toFixed(0)+" 秒/km")]
@@ -967,7 +974,7 @@ svgBar("chartCalories", asc.map(a=>a.date.slice(5)), asc.map(a=>a.kcal), {color:
     const adjMsg = lastDone
       ? "第 "+lastDone.idx+" 周实际 "+lastDone.actual.toFixed(1)+"/"+lastDone.base+" km，完成率 "+Math.round(ratio*100)+"%，后续 4 周按 "+Math.round((factor-1)*100)+"% 幅度逐周衰减调整。"
       : "尚无已完成周，暂按基准计划执行；首个完整周结束后自动启用完成率校准。";
-    note.innerHTML=msg+"<br>"+adjMsg+"<br>规则：完成率 ≥105% 加量、&lt;85% 减量并取消质量课；连续两周偏低则放宽目标配速约 6 秒/km。已取消基础期，11 周总跑量约 "+totalPlan+" km（折合月均 "+monthlyAvg+" km，目标约 300km）。每日分配固定约束：周一至周五每天总距离 ≤11 km，超出部分放到周六或周日长距离；训练重点已标注各课具体配速。";
+    note.innerHTML=msg+"<br>"+adjMsg+"<br>规则：完成率 ≥105% 加量、&lt;85% 减量并取消质量课；连续两周偏低则放宽目标配速约 6 秒/km。已取消基础期，11 周总跑量约 "+totalPlan+" km（折合月均 "+monthlyAvg+" km，目标约 300km）。每日分配固定约束：周日长距离后周一固定休息，周二至周五每天总距离 ≤11 km，超出部分放到周六或周日长距离；训练重点已标注各课具体配速。";
   }
 
   const tbl=document.getElementById("planTable");
