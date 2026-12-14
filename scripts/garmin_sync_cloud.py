@@ -190,6 +190,47 @@ def list_count(payload):
     return 0
 
 
+def fetch_activities(token, since):
+    """Fetch every activity from `since` (ISO date) using paginated search."""
+    path = "/activitylist-service/activities/search/activities"
+    seen = set()
+    out = []
+    offset = 0
+    page_size = 100
+    for _ in range(30):  # safety cap: 3000 activities
+        payload = api_get(path, token, {"start": offset, "limit": page_size})
+        items = payload if isinstance(payload, list) else (
+            payload.get("activities") or payload.get("activityList") or payload.get("results") or []
+            if isinstance(payload, dict) else []
+        )
+        if not items:
+            break
+        added = 0
+        oldest = None
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            aid = first(item, "activityId", "id")
+            key = str(aid) if aid is not None else None
+            if key is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
+            out.append(item)
+            added += 1
+            day = str(first(item, "startTimeLocal", "startTime", "startDateLocal", "startDate") or "")[:10]
+            if day and (oldest is None or day < oldest):
+                oldest = day
+        # A short page means the end; repeated IDs mean the API ignored offset.
+        if len(items) < page_size or added == 0:
+            break
+        # Activities are newest-first: stop once a page reaches last year.
+        if oldest and oldest < since:
+            break
+        offset += page_size
+    return out
+
+
 def downsample(seq, cap):
     if len(seq) <= cap:
         return seq
@@ -566,14 +607,16 @@ def main():
 
     token = get_token(key)
     end = dt.date.today()
-    start = end - dt.timedelta(days=180)
+    start = dt.date(end.year, 1, 1)
     s, e = start.isoformat(), end.isoformat()
 
-    acts_raw = api_get("/activitylist-service/activities/search/activities", token, {"start": 0, "limit": 100})
+    acts_raw = fetch_activities(token, s)
+    print("ACTIVITIES fetched=%d since=%s" % (len(acts_raw), s))
     vo2_raw = api_get("/metrics-service/metrics/maxmet/daily/" + s + "/" + e, token)
     hrv_raw = api_get("/hrv-service/hrv/daily/" + s + "/" + e, token)
 
-    activities = [a for a in normalize_activities(acts_raw) if a["km"] is not None and a["sec"] is not None]
+    activities = [a for a in normalize_activities(acts_raw)
+                  if a["km"] is not None and a["sec"] is not None and a["date"] and a["date"] >= s]
     vo2 = normalize_vo2(vo2_raw)
     hrv = normalize_hrv(hrv_raw)
     details = build_details(activities, token)
