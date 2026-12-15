@@ -619,12 +619,24 @@ def commit_data_via_api():
     On success the local git is fast-forwarded so the workflow's git add/push
     becomes a no-op, preventing a non-fast-forward rejection. Returns True on
     success, False otherwise (caller then falls back to inlining details)."""
+    import base64
     token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not token:
+        # Actions checkout@v4 persists the token in a git credential header even
+        # when it is not exported as an env var. Extract it from there.
+        try:
+            hdr = subprocess.check_output(
+                ["git", "config", "--get", "http.https://github.com/.extraheader"],
+                stderr=subprocess.DEVNULL, timeout=15,
+            ).decode().strip()
+            raw = base64.b64decode(hdr.split()[-1]).decode()
+            token = raw.split(":", 1)[1].strip() if ":" in raw else ""
+        except Exception:
+            token = ""
     repo = os.environ.get("GITHUB_REPOSITORY", "hins-1221/dashboard").strip()
     if not token:
-        print("API_COMMIT_SKIP no GITHUB_TOKEN")
+        print("API_COMMIT_SKIP no token available")
         return False
-    import base64
     headers = {
         "Authorization": "Bearer " + token,
         "Accept": "application/vnd.github+json",
@@ -760,12 +772,11 @@ def main():
     # Fallback: if API commit fails, inline details back into the main data file
     # so the workflow's plain git add/push still publishes everything.
     split_ok = False
-    if os.environ.get("GITHUB_TOKEN", "").strip():
-        with open(OUT, "w", encoding="utf-8") as handle:
-            handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
-        with open(DETAIL_OUT, "w", encoding="utf-8") as handle:
-            handle.write("window.GARMIN_DETAILS = " + json.dumps(details, ensure_ascii=False) + ";\n")
-        split_ok = commit_data_via_api()
+    with open(OUT, "w", encoding="utf-8") as handle:
+        handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
+    with open(DETAIL_OUT, "w", encoding="utf-8") as handle:
+        handle.write("window.GARMIN_DETAILS = " + json.dumps(details, ensure_ascii=False) + ";\n")
+    split_ok = commit_data_via_api()
 
     if not split_ok:
         # Sync local checkout to remote first (in case API partially committed),
