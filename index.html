@@ -317,6 +317,53 @@
       .chart-grid { grid-template-columns: 1fr; }
       .month-grid { grid-template-columns: 1fr; }
     }
+    /* 训练洞察 */
+    .insight-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .insight-card h3 { margin: 0 0 2px; font-size: 15px; }
+    .insight-card .isub { font-size: 12px; color: var(--muted); margin: 0 0 12px; }
+    .insight-big { font-size: 30px; font-weight: 750; letter-spacing: -.5px; }
+    .insight-big small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 3px; }
+    .insight-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
+    .insight-row .ik { color: var(--muted); }
+    .insight-row .iv { font-weight: 700; text-align: right; }
+    .delta-up { color: #047857; } .delta-down { color: #b45309; } .delta-flat { color: var(--muted); }
+    .meter { height: 9px; border-radius: 999px; background: var(--border); overflow: hidden; margin: 10px 0 4px; position: relative; }
+    .meter .meter-fill { height: 100%; border-radius: 999px; }
+    .meter-zone { position:absolute; top:-3px; height:15px; border-left:1px dashed var(--muted); }
+    .pace-strategy { margin-top: 14px; position: relative; z-index: 1; }
+    .pace-strategy summary { cursor: pointer; font-size: 13px; font-weight: 700; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+    .pace-strategy summary::-webkit-details-marker { display: none; }
+    .pace-strategy summary::before { content: "▸"; display: inline-block; transition: transform .15s; }
+    .pace-strategy[open] summary::before { transform: rotate(90deg); }
+    .pace-tbl { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 12px; background: rgba(255,255,255,.95); color: #1f2937; border-radius: 8px; overflow: hidden; }
+    .pace-tbl th, .pace-tbl td { padding: 6px 8px; border-bottom: 1px solid rgba(15,23,42,.1); text-align: right; font-variant-numeric: tabular-nums; }
+    .pace-tbl th:first-child, .pace-tbl td:first-child { text-align: left; }
+    .pace-tbl th { background: rgba(255,255,255,.6); font-weight: 700; }
+    .pace-tbl tr:last-child td { border-bottom: none; font-weight: 700; }
+    .stale-banner { margin-bottom: 14px; padding: 12px 16px; border-radius: 12px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: 13px; box-shadow: var(--shadow); }
+    .stale-banner b { font-weight: 700; }
+    .theme-toggle { margin-left: auto; border: 0; color: #fff; background: rgba(255,255,255,.15); border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+    .theme-toggle:hover { background: rgba(255,255,255,.28); }
+    header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+    header .htext { flex: 1 1 420px; }
+    /* 深色主题：覆盖根变量，其余依赖 var() 的样式自动适配 */
+    body.dark { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --border:#334155; --primary:#60a5fa; --primary-dark:#93c5fd; --accent:#22d3ee; --shadow:0 6px 20px rgba(0,0,0,.35); }
+    body.dark .status-banner, body.dark .plan-hero { background: #1e293b; border-color: #334155; }
+    body.dark .status-banner h3, body.dark .plan-hero .ph-title, body.dark .plan-hero .ph-stat .v { color: #93c5fd; }
+    body.dark .status-banner p, body.dark .plan-hero .ph-sub { color: #cbd5e1; }
+    body.dark th, body.dark .plan-table th, body.dark .modal-kpi, body.dark .split-table th,
+    body.dark .month-summary .mcard, body.dark .detail-toolbar, body.dark .empty-note, body.dark .plan-note { background: #172033; }
+    body.dark tbody tr:hover, body.dark .plan-table tr.cur td { background: #172033; }
+    body.dark .plan-table tr.cur td { background: #1e3a5f; }
+    body.dark .coach-card, body.dark .modal-subcard { background: #172033; }
+    body.dark .coach-card .cc-summary, body.dark .coach-card ul, body.dark .plan-note { color: #cbd5e1; }
+    body.dark .coach-card .cc-title, body.dark .coach-card .cc-focus-title { color: #93c5fd; }
+    body.dark .modal-panel { background: #1e293b; color: #e2e8f0; }
+    body.dark .detail-toolbar select, body.dark .date-filter button, body.dark .date-filter input[type="date"],
+    body.dark .steps-filter-btn { background: #172033; color: #e2e8f0; border-color: #334155; }
+    body.dark .plan-phase { background: #1e293b; }
+    body.dark .plan-phase.cur { border-color: #60a5fa; }
+    body.dark .stale-banner { background: #431407; border-color: #9a3412; color: #fdba74; }
   </style>
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
   <!-- 腾讯地图 JavaScript GL JS：把下面的占位符替换为你在腾讯位置服务开放平台申请的 Key -->
@@ -327,15 +374,26 @@
   </head>
 <body>
   <header>
-    <h1>Garmin Connect 数据看板</h1>
-    <p>账号：因为太帅被罚五块 &nbsp;|&nbsp; 数据更新：<span id="dataStamp">2026-12-12 12:00</span> &nbsp;|&nbsp; 来源：Garmin Connect</p>
+    <div class="htext">
+      <h1>Garmin Connect 数据看板</h1>
+      <p>账号：因为太帅被罚五块 &nbsp;|&nbsp; 数据更新：<span id="dataStamp">2026-12-12 12:00</span> &nbsp;|&nbsp; 来源：Garmin Connect</p>
+    </div>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换明暗主题">🌙 深色</button>
   </header>
 
   <div class="wrap">
+    <div class="stale-banner" id="staleBanner" style="display:none"></div>
     <div class="race-banner" id="raceBanner"></div>
 
     <div class="section-title">核心指标</div>
     <div class="kpi-grid" id="kpis"></div>
+
+    <div class="section-title">训练洞察</div>
+    <div class="insight-grid">
+      <div class="card insight-card" id="weekCompare"></div>
+      <div class="card insight-card" id="racePredict"></div>
+      <div class="card insight-card" id="loadMonitor"></div>
+    </div>
 
     <div class="status-banner">
       <h3>训练状态：恢复 <span class="badge good">整体体能稳定</span></h3>
@@ -515,6 +573,45 @@ const vo2Labels = ["7/1","7/29","8/26","9/23","10/21","11/18","12/16"];
 const vo2Values = [57.0, 57.5, 58.5, 59.5, 60.5, 59.0, 59.0];
 
 const live = window.GARMIN_DATA;
+
+// 详情数据（心率/GPS，体积大）按需加载：首屏只载主数据，详情首次打开时拉取并缓存。
+window.__detailsPromise = null;
+window.__details = (live && Array.isArray(live.details)) ? live.details
+                   : (Array.isArray(window.GARMIN_DETAILS) ? window.GARMIN_DETAILS : []);
+function publishDetails(list){
+  window.__details = Array.isArray(list) ? list : [];
+  if (live) live.details = window.__details;
+  window.dispatchEvent(new Event("detailsready"));
+}
+function loadDetails(){
+  if (window.__detailsPromise) return window.__detailsPromise;
+  // 兼容旧数据文件：主数据里若仍带 details，直接用。
+  if (live && Array.isArray(live.details) && live.details.length) {
+    window.__detailsPromise = Promise.resolve(live.details);
+    return window.__detailsPromise;
+  }
+  if (Array.isArray(window.GARMIN_DETAILS)) {
+    publishDetails(window.GARMIN_DETAILS);
+    window.__detailsPromise = Promise.resolve(window.GARMIN_DETAILS);
+    return window.__detailsPromise;
+  }
+  window.__detailsPromise = new Promise(function(resolve){
+    const s = document.createElement("script");
+    s.src = "garmin_dashboard_details.js?t=" + Date.now();
+    s.onload = function(){
+      const list = Array.isArray(window.GARMIN_DETAILS) ? window.GARMIN_DETAILS : [];
+      publishDetails(list);
+      resolve(list);
+    };
+    s.onerror = function(){ window.__detailsPromise = null; resolve([]); };
+    document.head.appendChild(s);
+  });
+  return window.__detailsPromise;
+}
+// 首屏渲染完成后台预取，用户打开详情时通常已就绪（不阻塞首屏 DOM 渲染）。
+if (window.requestIdleCallback) window.requestIdleCallback(function(){ loadDetails(); });
+else setTimeout(function(){ loadDetails(); }, 800);
+
 if (live && Array.isArray(live.activities) && live.activities.length) {
   activities.length = 0;
   live.activities.slice().reverse().forEach(a => {
@@ -547,6 +644,40 @@ if (live && live.updatedAt) {
   const stamp = document.getElementById("dataStamp");
   if (stamp) stamp.textContent = String(live.updatedAt).replace("T", " ").slice(0, 16);
 }
+
+// 数据过期提醒：超过 24 小时未更新时给出醒目提示，避免把旧数据当最新看。
+(function checkStale(){
+  const el = document.getElementById("staleBanner");
+  if (!el) return;
+  let ts = null;
+  if (live && live.updatedAt) ts = Date.parse(String(live.updatedAt).replace(" ", "T"));
+  if (!ts || isNaN(ts)) return;
+  const hours = (Date.now() - ts) / 3600000;
+  if (hours >= 24) {
+    const when = String(live.updatedAt).replace("T", " ").slice(0, 16);
+    el.innerHTML = '⚠️ <b>数据已过期：</b>当前展示的是 ' + when + ' 的数据（约 ' + Math.round(hours) +
+      ' 小时前）。云端同步可能延迟或失败，请稍后刷新或检查同步任务。';
+    el.style.display = "block";
+  }
+})();
+
+// 主题切换：持久化到 localStorage，深色模式覆盖根变量。
+(function themeInit(){
+  const btn = document.getElementById("themeToggle");
+  let dark = false;
+  try { dark = localStorage.getItem("garmin-dashboard-theme") === "dark"; } catch (e) {}
+  function apply(){
+    document.body.classList.toggle("dark", dark);
+    if (btn) btn.textContent = dark ? "☀️ 浅色" : "🌙 深色";
+  }
+  apply();
+  if (btn) btn.addEventListener("click", function(){
+    dark = !dark;
+    try { localStorage.setItem("garmin-dashboard-theme", dark ? "dark" : "light"); } catch (e) {}
+    apply();
+    if (typeof window.__redrawCharts === "function") window.__redrawCharts();
+  });
+})();
 
 function fmtSec(s) {
   s = Math.round(s || 0);
@@ -771,6 +902,21 @@ const avgPace = totalSec / totalKm;
     (w.fetchedAt ? ' · 更新于 ' + String(w.fetchedAt).replace("T", " ").slice(0,16) : '') +
     ' · 我在' + wave + ' ' + myGun + ' 发跑' + (otherGuns ? '（其余批次 ' + otherGuns + '）' : '') +
     ' · 目标 2:45–2:55（配速 3\'55"–4\'09"/km）</div>';
+
+  // 赛前配速策略表：按目标 2:45–2:55 拆分每 5km 的分段与累计时间（点击展开）
+  const marks = [5,10,15,20,21.0975,25,30,35,40,42.195];
+  const pFast = (2*3600+45*60)/42.195, pSlow = (2*3600+55*60)/42.195; // 秒/公里
+  const mmss = sec => { sec=Math.round(sec); return String(Math.floor(sec/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0"); };
+  const clock = sec => { sec=Math.round(sec); return Math.floor(sec/3600)+":"+String(Math.floor(sec%3600/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0"); };
+  let paceRows = '<tr><th>距离</th><th>2:45 目标累计</th><th>2:55 目标累计</th><th>该段配速</th></tr>';
+  marks.forEach((m,i)=>{
+    const segLabel = i===4 ? "半程" : (i===marks.length-1 ? "终点" : m+"km");
+    paceRows += '<tr><td>'+segLabel+'</td><td>'+clock(pFast*m)+'</td><td>'+clock(pSlow*m)+'</td><td>'+mmss(pFast)+'–'+mmss(pSlow)+'/km</td></tr>';
+  });
+  html += '<details class="pace-strategy"><summary>赛前配速策略（点击展开 · 每 5km 分段）</summary>'+
+    '<table class="pace-tbl"><thead></thead><tbody>'+paceRows+'</tbody></table>'+
+    '<div style="font-size:11px;margin-top:8px;opacity:.9;position:relative;z-index:1">建议：前 5km 略慢 5–10 秒/km 控制情绪，半程后稳住目标配速，30km 后按身体反馈微调；此表按匀速估算，供配速参考。</div>'+
+    '</details>';
   host.innerHTML = html;
 })();
 
@@ -802,6 +948,102 @@ const kpis = [
 document.getElementById("kpis").innerHTML = kpis.map(k =>
   '<div class="card kpi"><div class="label">'+k.label+'</div><div class="value">'+k.value+'<span class="unit">'+k.unit+'</span></div><div class="note">'+k.note+'</div></div>'
 ).join("");
+
+// ===== 训练洞察：周跑量环比 / 完赛成绩预测 / 负荷与疲劳监控 =====
+(function renderInsights(){
+  const byDate = activities.slice().sort((a,b)=>a.date.localeCompare(b.date));
+  const dateOf = a => new Date(String(a.date) + "T00:00:00+08:00");
+  const dayKey = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  const mondayOf = d => { const x=new Date(d); const wd=(x.getDay()+6)%7; x.setDate(x.getDate()-wd); x.setHours(0,0,0,0); return x; };
+  const now = new Date();
+  const thisMon = mondayOf(now);
+  const lastMon = new Date(thisMon); lastMon.setDate(lastMon.getDate()-7);
+  const thisSun = new Date(thisMon); thisSun.setDate(thisSun.getDate()+6);
+  const lastSun = new Date(lastMon); lastSun.setDate(lastSun.getDate()+6);
+  const sumKm = (s,e) => byDate.filter(a=>{ const d=dateOf(a); return d>=s && d<=e; }).reduce((x,a)=>x+(+a.km||0),0);
+  const thisKm = sumKm(thisMon, thisSun), lastKm = sumKm(lastMon, lastSun);
+  const weekDates = s => { const e=new Date(s); e.setDate(e.getDate()+6); return dayKey(s).slice(5)+" ~ "+dayKey(e).slice(5); };
+
+  // 卡片 1：本周 vs 上周
+  const wc = document.getElementById("weekCompare");
+  if (wc) {
+    const diff = thisKm - lastKm;
+    const pct = lastKm > 0 ? (diff/lastKm*100) : null;
+    const cls = diff > 0.5 ? "delta-up" : (diff < -0.5 ? "delta-down" : "delta-flat");
+    const arrow = diff > 0.5 ? "↑" : (diff < -0.5 ? "↓" : "→");
+    const diffTxt = lastKm > 0
+      ? arrow + " " + Math.abs(diff).toFixed(1) + " km（" + (pct>=0?"+":"") + pct.toFixed(0) + "%）"
+      : "上周无数据";
+    wc.innerHTML =
+      '<h3>周跑量环比</h3><p class="isub">本周 '+weekDates(thisMon)+' · 周一至周日</p>'+
+      '<div class="insight-big">'+thisKm.toFixed(1)+'<small>km 本周</small></div>'+
+      '<div class="insight-row"><span class="ik">上周同期</span><span class="iv">'+lastKm.toFixed(1)+' km</span></div>'+
+      '<div class="insight-row"><span class="ik">环比变化</span><span class="iv '+cls+'">'+diffTxt+'</span></div>'+
+      '<div class="insight-row"><span class="ik">本周目标参考</span><span class="iv">≈ 70 km</span></div>';
+  }
+
+  // 卡片 2：完赛成绩预测（Riegel 公式）
+  const rp = document.getElementById("racePredict");
+  if (rp) {
+    const fullDishes = byDate.filter(a=>+a.km>=41 && +a.km<=44 && +a.sec>0);
+    const halfs = byDate.filter(a=>+a.km>=20.9 && +a.km<=21.5 && +a.sec>0);
+    const RIEGEL = 1.06, MARA = 42.195, HALF = 21.0975;
+    function predictFrom(samples, d, label){
+      if (!samples.length) return null;
+      const recent = samples.slice(-3);
+      const secs = recent.map(a=>a.sec * Math.pow(MARA/d, RIEGEL));
+      const avg = secs.reduce((s,x)=>s+x,0)/secs.length;
+      return { sec: avg, n: recent.length, label: label };
+    }
+    const mEst = predictFrom(fullDishes, MARA, "全马成绩");
+    const hEst = predictFrom(halfs, HALF, "半马成绩");
+    const est = mEst || hEst;
+    const clock = sec => { sec=Math.round(sec); return Math.floor(sec/3600)+":"+String(Math.floor(sec%3600/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0"); };
+    const goalFast = 2*3600+45*60, goalSlow = 2*3600+55*60, goalMid = (goalFast+goalSlow)/2;
+    if (est) {
+      const lo = est.sec*0.98, hi = est.sec*1.02;
+      const inGoal = est.sec<=goalSlow && est.sec>=goalFast;
+      rp.innerHTML =
+        '<h3>完赛成绩预测</h3><p class="isub">Riegel 公式 · 基于近期'+est.label+'（'+est.n+' 场）</p>'+
+        '<div class="insight-big">'+clock(est.sec)+'<small>预测区间 '+clock(lo)+'~'+clock(hi)+'</small></div>'+
+        '<div class="insight-row"><span class="ik">比赛目标</span><span class="iv">2:45:00 ~ 2:55:00</span></div>'+
+        '<div class="insight-row"><span class="ik">与目标的差距</span><span class="iv '+((est.sec<=goalMid)?"delta-up":"delta-down")+'">'+
+          (est.sec<=goalMid?"快 ":"慢 ")+Math.abs(Math.round((est.sec-goalMid)/60))+' 分钟（中值）</span></div>'+
+        '<div class="insight-row"><span class="ik">判断</span><span class="iv">'+(inGoal?"目标区间内 ✓":(est.sec<goalFast?"快于目标":"慢于目标，需继续提升"))+'</span></div>';
+    } else {
+      rp.innerHTML = '<h3>完赛成绩预测</h3><p class="isub">Riegel 公式 · 需至少一场全马或半马</p>'+
+        '<div class="insight-big">—</div><div class="insight-row"><span class="ik">比赛目标</span><span class="iv">2:45:00 ~ 2:55:00</span></div>'+
+        '<div class="insight-row"><span class="ik">说明</span><span class="iv">暂无可推算的成绩样本</span></div>';
+    }
+  }
+
+  // 卡片 3：负荷与疲劳监控（ACL = 急性负荷 / 慢性负荷）
+  const lm = document.getElementById("loadMonitor");
+  if (lm) {
+    function windowKm(days){ const s=new Date(now.getTime()-(days-1)*86400000); s.setHours(0,0,0,0); return sumKm(s, new Date(now.getTime()+86400000)); }
+    const acute = windowKm(7)/7;   // 近 7 天日均
+    const chronic = windowKm(28)/28; // 近 28 天日均
+    const acl = chronic>0 ? acute/chronic : null;
+    let zone="—", advice="数据不足", zcolor="#6b7280";
+    if (acl!=null) {
+      if (acl < 0.8) { zone="偏低（去训练）"; advice="负荷不足，可逐步加量"; zcolor="#2563eb"; }
+      else if (acl <= 1.3) { zone="最佳窗口"; advice="保持当前节奏，状态良好"; zcolor="#10b981"; }
+      else if (acl <= 1.5) { zone="偏高（警戒）"; advice="注意恢复，避免再加量"; zcolor="#f59e0b"; }
+      else { zone="过高（受伤风险）"; advice="建议减量 20–30%，优先恢复"; zcolor="#ef4444"; }
+    }
+    const pctW = acl!=null ? Math.max(2, Math.min(100, acl/2*100)) : 0;
+    const zonePctL = 0.8/2*100, zonePctR = 1.3/2*100;
+    lm.innerHTML =
+      '<h3>负荷与疲劳监控</h3><p class="isub">急性/慢性负荷比（ACL）· 近 7 天 vs 28 天日均跑量</p>'+
+      '<div class="insight-big">'+(acl!=null?acl.toFixed(2):"—")+'<small>ACL</small></div>'+
+      '<div class="meter"><div class="meter-fill" style="width:'+pctW+'%;background:'+zcolor+'"></div>'+
+        '<div class="meter-zone" style="left:'+zonePctL+'%"></div><div class="meter-zone" style="left:'+zonePctR+'%"></div></div>'+
+      '<div class="insight-row"><span class="ik">急性负荷（7天日均）</span><span class="iv">'+acute.toFixed(1)+' km</span></div>'+
+      '<div class="insight-row"><span class="ik">慢性负荷（28天日均）</span><span class="iv">'+chronic.toFixed(1)+' km</span></div>'+
+      '<div class="insight-row"><span class="ik">状态</span><span class="iv" style="color:'+zcolor+'">'+zone+'</span></div>'+
+      '<div class="insight-row"><span class="ik">建议</span><span class="iv">'+advice+'</span></div>';
+  }
+})();
 
 function svgBar(id, labels, values, opts) {
   opts = opts || {};
@@ -1182,7 +1424,9 @@ svgBar("chartCalories", mLabels, monthly.map(m => m.kcal), {color:"#f59e0b", uni
   const byDate = activities.slice().sort((a,b)=>b.date.localeCompare(a.date));
   const marathonRuns = byDate.filter(a=>+a.km>=40).slice(0,3);
   const longs = byDate.filter(a=>+a.km>=30).slice(0,4);
-  const pool = marathonRuns.length>=2 ? marathonRuns : (longs.length ? longs : byDate.filter(a=>+a.km>=20).slice(0,4));
+  // 广马（2026-12-20）作为阶段检验赛：一旦有该日全马成绩，作为最新全马基准，优先校准配速。
+  const guangma = byDate.find(a=>a.date==="2026-12-20" && +a.km>=41 && +a.sec>0);
+  const pool = guangma ? [guangma] : (marathonRuns.length>=2 ? marathonRuns : (longs.length ? longs : byDate.filter(a=>+a.km>=20).slice(0,4)));
   const longPace = pool.length ? pool.reduce((s,a)=>s+a.sec,0)/pool.reduce((s,a)=>s+a.km,0) : null;
   const goalMid = 242;
   const predictSec = longPace ? longPace*42.195 : null;
@@ -1258,8 +1502,9 @@ svgBar("chartCalories", mLabels, monthly.map(m => m.kcal), {color:"#f59e0b", uni
       ["计划折合月均",monthlyAvg+" km（目标约 300km）"],
       ["周一安排","长距离后固定休息"],
       ["周二至周五单日上限","11 km"],
-      ["近期"+(marathonRuns.length>=2?"全马":"长距离")+"配速", longPace?fmtPace2(longPace)+"（"+pool.length+" 次加权）":"—"],
+      ["近期"+(guangma?"广马":(marathonRuns.length>=2?"全马":"长距离"))+"配速", longPace?fmtPace2(longPace)+"（"+pool.length+" 次加权）":"—"],
       ["按当前状态预测完赛", predictSec?fmtClock(predictSec):"—"],
+      ["广马 12-20 阶段检验", guangma ? ("已完成 "+guangma.km.toFixed(1)+"km "+fmtClock(guangma.sec)+"，已用于校准") : "待跑，成绩将自动接入校准"],
       ["距目标配速中值", gap==null?"—":(gap<=0?"已达标 "+Math.abs(gap).toFixed(0)+" 秒/km":"慢 "+gap.toFixed(0)+" 秒/km")]
     ];
     fb.innerHTML=rows.map(r=>'<div class="plan-fb-row"><span class="fb-k">'+r[0]+'</span><span class="fb-v">'+r[1]+'</span></div>').join("");
@@ -1382,8 +1627,9 @@ svgBar("chartCalories", mLabels, monthly.map(m => m.kcal), {color:"#f59e0b", uni
 })();
 
 (function(){
-  // Activity detail: heart-rate curve + GPS track (Tencent Maps GL). Data comes from live.details.
-  const details = (live && Array.isArray(live.details)) ? live.details.filter(d => d && d.id != null) : [];
+  // Activity detail: heart-rate curve + GPS track (Tencent Maps GL). Data loaded on demand via window.__details.
+  const getDetails = () => (Array.isArray(window.__details) ? window.__details : []).filter(d => d && d.id != null);
+  let details = getDetails();
   const select = document.getElementById("detailSelect");
   const hrBox = document.getElementById("chartHeartRate");
   const hrStats = document.getElementById("hrStats");
@@ -1588,21 +1834,27 @@ svgBar("chartCalories", mLabels, monthly.map(m => m.kcal), {color:"#f59e0b", uni
     renderTrack(d);
   }
 
-  if (!details.length) {
-    select.innerHTML = '<option>暂无活动详情数据</option>';
-    select.disabled = true;
-    hrBox.innerHTML = '<div class="empty-note">尚无可用的心率/GPS 详情，待下次同步后自动显示</div>';
-    resetTrack();
-    trackBox.innerHTML = '<div class="empty-note">尚无可用的心率/GPS 详情，待下次同步后自动显示</div>';
-    trackMode.textContent = TMAP_KEY_READY ? "腾讯地图底图" : "纯轨迹示意图（未配置地图 Key）";
-    trackMeta.textContent = "";
-    return;
+  let bound = false;
+  function init(){
+    details = getDetails();
+    if (!details.length) {
+      select.innerHTML = '<option>详情加载中…</option>';
+      select.disabled = true;
+      hrBox.innerHTML = '<div class="empty-note">心率/GPS 详情加载中，稍候自动显示…</div>';
+      trackBox.innerHTML = '<div class="empty-note">心率/GPS 详情加载中，稍候自动显示…</div>';
+      trackMode.textContent = TMAP_KEY_READY ? "腾讯地图底图" : "纯轨迹示意图（未配置地图 Key）";
+      trackMeta.textContent = "";
+      return;
+    }
+    select.innerHTML = details.map((d,i)=>
+      '<option value="'+i+'">'+esc(d.date||'')+' · '+esc(d.title||'活动')+(d.km!=null?' · '+d.km+' km':'')+'</option>'
+    ).join("");
+    select.disabled = false;
+    if (!bound) { select.addEventListener("change", renderSelected); bound = true; }
+    renderSelected();
   }
-  select.innerHTML = details.map((d,i)=>
-    '<option value="'+i+'">'+esc(d.date||'')+' · '+esc(d.title||'活动')+(d.km!=null?' · '+d.km+' km':'')+'</option>'
-  ).join("");
-  select.addEventListener("change", renderSelected);
-  renderSelected();
+  init();
+  window.addEventListener("detailsready", init);
 })();
 
 (function(){
@@ -1823,10 +2075,15 @@ svgBar("chartCalories", mLabels, monthly.map(m => m.kcal), {color:"#f59e0b", uni
     } catch(e){ host.innerHTML='<div class="empty-note" style="height:100%">地图加载失败</div>'; }
   }
 
-  function openDetail(id){
+  async function openDetail(id){
     const a = activities.find(x=>String(x.id)===String(id));
     if (!a) return;
-    const d = (live && Array.isArray(live.details)) ? live.details.find(x=>String(x.id)===String(id)) : null;
+    // 详情数据按需加载：确保心率/GPS 已就绪后再渲染弹窗内容。
+    mask.classList.add("open");
+    bodyEl.innerHTML = '<div class="empty-note">活动详情加载中…</div>';
+    await loadDetails();
+    const detailList = Array.isArray(window.__details) ? window.__details : [];
+    const d = detailList.find(x=>String(x.id)===String(id)) || null;
     titleEl.textContent = a.title || "活动详情";
     subEl.textContent = (a.date||"") + " · " + a.km.toFixed(2) + " km · " + a.time
       + " · 平均配速 " + a.pace + "/km · 点击右上角 × 关闭";
