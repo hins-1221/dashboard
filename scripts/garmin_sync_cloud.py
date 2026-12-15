@@ -613,6 +613,60 @@ WMO_TEXT = {
 }
 
 
+def commit_data_via_api():
+    """Commit both data files using the Actions GITHUB_TOKEN via Contents API.
+    This avoids needing a workflow file change (PAT lacks workflow scope).
+    On success the local git is fast-forwarded so the workflow's git add/push
+    becomes a no-op, preventing a non-fast-forward rejection. Returns True on
+    success, False otherwise (caller then falls back to inlining details)."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    repo = os.environ.get("GITHUB_REPOSITORY", "hins-1221/dashboard").strip()
+    if not token:
+        print("API_COMMIT_SKIP no GITHUB_TOKEN")
+        return False
+    import base64
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "garmin-dashboard-sync",
+        "Content-Type": "application/json",
+    }
+    try:
+        for path in (OUT, DETAIL_OUT):
+            api = "https://api.github.com/repos/%s/contents/%s" % (repo, path)
+            sha = None
+            try:
+                r = urllib.request.Request(api + "?ref=main", headers=headers)
+                meta = json.loads(urllib.request.urlopen(r, timeout=30).read())
+                sha = meta.get("sha")
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+            with open(path, "rb") as handle:
+                content = handle.read()
+            payload = {
+                "message": "chore: daily Garmin data sync",
+                "content": base64.b64encode(content).decode("ascii"),
+                "branch": "main",
+            }
+            if sha:
+                payload["sha"] = sha
+            r = urllib.request.Request(api, data=json.dumps(payload).encode(),
+                                       headers=headers, method="PUT")
+            urllib.request.urlopen(r, timeout=120).read()
+        # Bring local checkout to remote so the workflow's git add sees no diff.
+        subprocess.run(["git", "fetch", "origin", "main:refs/remotes/origin/main"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        subprocess.run(["git", "reset", "--hard", "origin/main"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        print("API_COMMIT_OK files=%s,%s" % (OUT, DETAIL_OUT))
+        return True
+    except Exception as exc:
+        print("API_COMMIT_FAIL %s" % type(exc).__name__)
+        return False
+
+
 def fetch_race_weather():
     """Fetch the race-day forecast for Guangzhou (Tianhe start area).
     Open-Meteo is free and needs no key. Returns None on any failure so the
@@ -699,16 +753,41 @@ def main():
             "hrv": list_count(hrv_raw),
         },
     }
-    with open(OUT, "w", encoding="utf-8") as handle:
-        handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
-    # HR/GPS series live in a separate file loaded on demand by the detail panel.
-    with open(DETAIL_OUT, "w", encoding="utf-8") as handle:
-        handle.write("window.GARMIN_DETAILS = " + json.dumps(details, ensure_ascii=False) + ";\n")
-    # retry sync 2026-12-15: emit both data files for on-demand detail loading
     main_bytes = len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
     detail_bytes = len(json.dumps(details, ensure_ascii=False).encode("utf-8"))
-    print("OK activities=%d vo2=%d hrv=%d details=%d splits=%d steps=%d main=%dB details=%dB" % (
-        len(activities), len(vo2), len(hrv), len(details), split_count, step_count, main_bytes, detail_bytes))
+
+    # Preferred: split details into their own file and commit both via API.
+    # Fallback: if API commit fails, inline details back into the main data file
+    # so the workflow's plain git add/push still publishes everything.
+    split_ok = False
+    if os.environ.get("GITHUB_TOKEN", "").strip():
+        with open(OUT, "w", encoding="utf-8") as handle:
+            handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
+        with open(DETAIL_OUT, "w", encoding="utf-8") as handle:
+            handle.write("window.GARMIN_DETAILS = " + json.dumps(details, ensure_ascii=False) + ";\n")
+        split_ok = commit_data_via_api()
+
+    if not split_ok:
+        # Sync local checkout to remote first (in case API partially committed),
+        # then write a single self-contained data file for the git push path.
+        subprocess.run(["git", "fetch", "origin", "main:refs/remotes/origin/main"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        subprocess.run(["git", "reset", "--hard", "origin/main"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        data["details"] = details
+        data.pop("detailsCount", None)
+        with open(OUT, "w", encoding="utf-8") as handle:
+            handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
+        try:
+            if os.path.exists(DETAIL_OUT):
+                os.remove(DETAIL_OUT)
+        except OSError:
+            pass
+
+    mode = "split" if split_ok else "inline-fallback"
+    print("OK activities=%d vo2=%d hrv=%d details=%d splits=%d steps=%d main=%dB details=%dB mode=%s" % (
+        len(activities), len(vo2), len(hrv), len(details), split_count, step_count,
+        main_bytes, detail_bytes, mode))
 
 
 if __name__ == "__main__":
