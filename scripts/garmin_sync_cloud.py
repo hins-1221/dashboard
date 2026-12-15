@@ -704,6 +704,7 @@ def main():
     # HR/GPS series live in a separate file loaded on demand by the detail panel.
     with open(DETAIL_OUT, "w", encoding="utf-8") as handle:
         handle.write("window.GARMIN_DETAILS = " + json.dumps(details, ensure_ascii=False) + ";\n")
+    # retry sync 2026-12-15: emit both data files for on-demand detail loading
     main_bytes = len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
     detail_bytes = len(json.dumps(details, ensure_ascii=False).encode("utf-8"))
     print("OK activities=%d vo2=%d hrv=%d details=%d splits=%d steps=%d main=%dB details=%dB" % (
