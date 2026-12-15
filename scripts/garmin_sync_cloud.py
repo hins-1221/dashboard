@@ -33,6 +33,7 @@ def ensure_fitparse():
 BASE = "https://personal.connectapi.garmin.cn"
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 OUT = "garmin_dashboard_data.js"
+DETAIL_OUT = "garmin_dashboard_details.js"  # HR/GPS series split out for on-demand loading
 DETAIL_LIMIT = None    # None = keep HR/GPS for every activity in the year
 MAX_POINTS = 260       # downsample cap per HR/GPS series (keeps data file small)
 SPLIT_MIN_M = 100      # ignore a partial final km shorter than this
@@ -691,7 +692,7 @@ def main():
         "activities": activities,
         "vo2": vo2,
         "hrv": hrv,
-        "details": details,
+        "detailsCount": len(details),
         "rawCounts": {
             "activities": list_count(acts_raw),
             "vo2": list_count(vo2_raw),
@@ -700,8 +701,13 @@ def main():
     }
     with open(OUT, "w", encoding="utf-8") as handle:
         handle.write("window.GARMIN_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n")
-    print("OK activities=%d vo2=%d hrv=%d details=%d splits=%d steps=%d" % (
-        len(activities), len(vo2), len(hrv), len(details), split_count, step_count))
+    # HR/GPS series live in a separate file loaded on demand by the detail panel.
+    with open(DETAIL_OUT, "w", encoding="utf-8") as handle:
+        handle.write("window.GARMIN_DETAILS = " + json.dumps(details, ensure_ascii=False) + ";\n")
+    main_bytes = len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+    detail_bytes = len(json.dumps(details, ensure_ascii=False).encode("utf-8"))
+    print("OK activities=%d vo2=%d hrv=%d details=%d splits=%d steps=%d main=%dB details=%dB" % (
+        len(activities), len(vo2), len(hrv), len(details), split_count, step_count, main_bytes, detail_bytes))
 
 
 if __name__ == "__main__":
