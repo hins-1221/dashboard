@@ -327,6 +327,15 @@
     .insight-row .ik { color: var(--muted); }
     .insight-row .iv { font-weight: 700; text-align: right; }
     .delta-up { color: #047857; } .delta-down { color: #b45309; } .delta-flat { color: var(--muted); }
+    .wc-head { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:6px; }
+    .wc-big { font-size:28px; font-weight:750; letter-spacing:-.5px; }
+    .wc-big small { font-size:13px; font-weight:500; color:var(--muted); margin-left:2px; }
+    .wc-delta { font-size:13px; font-weight:700; padding:2px 10px; border-radius:999px; background:rgba(16,185,129,.12); }
+    .wc-delta.delta-down { background:rgba(245,158,11,.14); }
+    .wc-delta.delta-flat { background:rgba(148,163,184,.16); }
+    .wc-chart { margin:8px 0 2px; }
+    .wc-legend { display:flex; flex-wrap:wrap; gap:12px; font-size:11px; color:var(--muted); margin-top:2px; }
+    .wc-legend i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:3px; vertical-align:-1px; }
     .meter { height: 9px; border-radius: 999px; background: var(--border); overflow: hidden; margin: 10px 0 4px; position: relative; }
     .meter .meter-fill { height: 100%; border-radius: 999px; }
     .meter-zone { position:absolute; top:-3px; height:15px; border-left:1px dashed var(--muted); }
@@ -964,7 +973,7 @@ document.getElementById("kpis").innerHTML = kpis.map(k =>
   const thisKm = sumKm(thisMon, thisSun), lastKm = sumKm(lastMon, lastSun);
   const weekDates = s => { const e=new Date(s); e.setDate(e.getDate()+6); return dayKey(s).slice(5)+" ~ "+dayKey(e).slice(5); };
 
-  // 卡片 1：本周 vs 上周
+  // 卡片 1：本周 vs 上周 + 近 8 周周跑量环比图
   const wc = document.getElementById("weekCompare");
   if (wc) {
     const diff = thisKm - lastKm;
@@ -974,12 +983,33 @@ document.getElementById("kpis").innerHTML = kpis.map(k =>
     const diffTxt = lastKm > 0
       ? arrow + " " + Math.abs(diff).toFixed(1) + " km（" + (pct>=0?"+":"") + pct.toFixed(0) + "%）"
       : "上周无数据";
+
+    // 近 8 个自然周（含本周），按周一为起点汇总跑量，逐周计算环比
+    const WEEK_N = 8, WEEK_GOAL = 70;
+    const weeks = [];
+    for (let i = WEEK_N - 1; i >= 0; i--) {
+      const ws = new Date(thisMon); ws.setDate(ws.getDate() - 7 * i);
+      const we = new Date(ws); we.setDate(we.getDate() + 6);
+      weeks.push({
+        label: (ws.getMonth() + 1) + "/" + ws.getDate(),
+        full: weekDates(ws),
+        km: Number(sumKm(ws, we).toFixed(1)),
+        isThis: i === 0,
+        delta: null
+      });
+    }
+    weeks.forEach((w, i) => { if (i > 0) w.delta = Number((w.km - weeks[i-1].km).toFixed(1)); });
+
     wc.innerHTML =
-      '<h3>周跑量环比</h3><p class="isub">本周 '+weekDates(thisMon)+' · 周一至周日</p>'+
-      '<div class="insight-big">'+thisKm.toFixed(1)+'<small>km 本周</small></div>'+
-      '<div class="insight-row"><span class="ik">上周同期</span><span class="iv">'+lastKm.toFixed(1)+' km</span></div>'+
-      '<div class="insight-row"><span class="ik">环比变化</span><span class="iv '+cls+'">'+diffTxt+'</span></div>'+
-      '<div class="insight-row"><span class="ik">本周目标参考</span><span class="iv">≈ 70 km</span></div>';
+      '<h3>周跑量环比</h3><p class="isub">近 '+WEEK_N+' 周 · 周一至周日 · '+weekDates(thisMon)+'</p>'+
+      '<div class="wc-head"><span class="wc-big">'+thisKm.toFixed(1)+'<small>km 本周</small></span>'+
+        '<span class="wc-delta '+cls+'">'+diffTxt+'</span></div>'+
+      '<div id="weekCompareChart" class="wc-chart"></div>'+
+      '<div class="wc-legend"><span><i style="background:#10b981"></i>加量</span>'+
+        '<span><i style="background:#f59e0b"></i>减量</span><span><i style="background:#94a3b8"></i>持平</span>'+
+        '<span><i style="background:#f59e0b;height:2px;width:14px;border-radius:0"></i>目标 '+WEEK_GOAL+'km</span></div>'+
+      '<div class="insight-row"><span class="ik">上周同期</span><span class="iv">'+lastKm.toFixed(1)+' km</span></div>';
+    svgWeekCompare("weekCompareChart", weeks, WEEK_GOAL);
   }
 
   // 卡片 2：完赛成绩预测（Riegel 公式）
@@ -1044,6 +1074,44 @@ document.getElementById("kpis").innerHTML = kpis.map(k =>
       '<div class="insight-row"><span class="ik">建议</span><span class="iv">'+advice+'</span></div>';
   }
 })();
+
+// 周跑量环比柱状图：柱子按相对上周的涨跌着色，本周高亮，叠加目标参考线。
+// weeks: [{label, full, km, delta, isThis}]
+function svgWeekCompare(id, weeks, goal) {
+  const el = document.getElementById(id);
+  if (!el || !weeks.length) return;
+  const W = 340, H = 196, L = 32, R = 10, T = 20, B = 32;
+  const pw = W - L - R, ph = H - T - B;
+  const dataMax = Math.max.apply(null, weeks.map(w => w.km).concat(goal ? [goal] : [])) * 1.14 || 1;
+  const n = weeks.length, slot = pw / n, bw = Math.min(26, slot * 0.58);
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" style="display:block;width:100%;height:auto">';
+  // 横向刻度与网格（用主题变量，深浅色自适应）
+  for (let i = 0; i <= 3; i++) {
+    const y = T + ph - ph * i / 3, v = dataMax * i / 3;
+    s += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" style="stroke:var(--border)" stroke-width="1"/>';
+    s += '<text x="' + (L - 6) + '" y="' + (y + 3) + '" text-anchor="end" font-size="9" style="fill:var(--muted)">' + v.toFixed(0) + '</text>';
+  }
+  // 周目标参考线
+  if (goal) {
+    const gy = T + ph - ph * goal / dataMax;
+    s += '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy + '" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4 3"/>';
+  }
+  weeks.forEach((w, i) => {
+    const x = L + slot * i + (slot - bw) / 2;
+    const h = Math.max(2, ph * w.km / dataMax);
+    const y = T + ph - h;
+    let color = "#94a3b8";
+    if (w.delta != null) color = w.delta > 0.5 ? "#10b981" : (w.delta < -0.5 ? "#f59e0b" : "#94a3b8");
+    const stroke = w.isThis ? ' stroke="#1e3a8a" stroke-width="2"' : '';
+    const dt = w.delta == null ? "首周基准" : "环比 " + (w.delta > 0 ? "+" : "") + w.delta.toFixed(1) + " km";
+    s += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + h + '" rx="3" fill="' + color + '"' + stroke +
+         '><title>' + w.full + "：" + w.km.toFixed(1) + " km · " + dt + '</title></rect>';
+    s += '<text x="' + (x + bw / 2) + '" y="' + (y - 4) + '" text-anchor="middle" font-size="9" font-weight="700" style="fill:var(--text)">' + w.km.toFixed(0) + '</text>';
+    s += '<text x="' + (x + bw / 2) + '" y="' + (H - 14) + '" text-anchor="middle" font-size="9" style="fill:var(--muted)">' + w.label + '</text>';
+  });
+  s += '</svg>';
+  el.innerHTML = s;
+}
 
 function svgBar(id, labels, values, opts) {
   opts = opts || {};
