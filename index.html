@@ -1023,7 +1023,7 @@ document.getElementById("kpis").innerHTML = kpis.map(k =>
       const recent = samples.slice(-3);
       const secs = recent.map(a=>a.sec * Math.pow(MARA/d, RIEGEL));
       const avg = secs.reduce((s,x)=>s+x,0)/secs.length;
-      return { sec: avg, n: recent.length, label: label };
+      return { sec: avg, n: recent.length, label: label, samples: secs };
     }
     const mEst = predictFrom(fullDishes, MARA, "全马成绩");
     const hEst = predictFrom(halfs, HALF, "半马成绩");
@@ -1035,11 +1035,15 @@ document.getElementById("kpis").innerHTML = kpis.map(k =>
       const inGoal = est.sec<=goalSlow && est.sec>=goalFast;
       rp.innerHTML =
         '<h3>完赛成绩预测</h3><p class="isub">Riegel 公式 · 基于近期'+est.label+'（'+est.n+' 场）</p>'+
-        '<div class="insight-big">'+clock(est.sec)+'<small>预测区间 '+clock(lo)+'~'+clock(hi)+'</small></div>'+
-        '<div class="insight-row"><span class="ik">比赛目标</span><span class="iv">2:45:00 ~ 2:55:00</span></div>'+
-        '<div class="insight-row"><span class="ik">与目标的差距</span><span class="iv '+((est.sec<=goalMid)?"delta-up":"delta-down")+'">'+
-          (est.sec<=goalMid?"快 ":"慢 ")+Math.abs(Math.round((est.sec-goalMid)/60))+' 分钟（中值）</span></div>'+
+        '<div class="wc-head"><span class="wc-big">'+clock(est.sec)+'<small>预测中值</small></span>'+
+          '<span class="wc-delta '+((est.sec<=goalMid)?"delta-up":"delta-down")+'">'+
+          (est.sec<=goalMid?"快 ":"慢 ")+Math.abs(Math.round((est.sec-goalMid)/60))+' 分钟</span></div>'+
+        '<div id="racePredictChart" class="wc-chart"></div>'+
+        '<div class="wc-legend"><span><i style="background:#10b981;opacity:.5"></i>目标区 2:45~2:55</span>'+
+          '<span><i style="background:#f59e0b"></i>预测区间 '+clock(lo)+'~'+clock(hi)+'</span>'+
+          '<span><i style="background:#60a5fa;border-radius:50%"></i>近期样本</span></div>'+
         '<div class="insight-row"><span class="ik">判断</span><span class="iv">'+(inGoal?"目标区间内 ✓":(est.sec<goalFast?"快于目标":"慢于目标，需继续提升"))+'</span></div>';
+      svgRacePredict("racePredictChart", est, goalFast, goalSlow);
     } else {
       rp.innerHTML = '<h3>完赛成绩预测</h3><p class="isub">Riegel 公式 · 需至少一场全马或半马</p>'+
         '<div class="insight-big">—</div><div class="insight-row"><span class="ik">比赛目标</span><span class="iv">2:45:00 ~ 2:55:00</span></div>'+
@@ -1065,15 +1069,94 @@ document.getElementById("kpis").innerHTML = kpis.map(k =>
     const zonePctL = 0.8/2*100, zonePctR = 1.3/2*100;
     lm.innerHTML =
       '<h3>负荷与疲劳监控</h3><p class="isub">急性/慢性负荷比（ACL）· 近 7 天 vs 28 天日均跑量</p>'+
-      '<div class="insight-big">'+(acl!=null?acl.toFixed(2):"—")+'<small>ACL</small></div>'+
-      '<div class="meter"><div class="meter-fill" style="width:'+pctW+'%;background:'+zcolor+'"></div>'+
-        '<div class="meter-zone" style="left:'+zonePctL+'%"></div><div class="meter-zone" style="left:'+zonePctR+'%"></div></div>'+
+      '<div class="wc-head"><span class="wc-big">'+(acl!=null?acl.toFixed(2):"—")+'<small>ACL</small></span>'+
+        '<span class="wc-delta" style="background:transparent;color:'+zcolor+'">'+zone+'</span></div>'+
+      '<div id="loadMonitorChart" class="wc-chart"></div>'+
+      '<div class="wc-legend"><span><i style="background:#2563eb;opacity:.55"></i>偏低</span>'+
+        '<span><i style="background:#10b981;opacity:.55"></i>最佳窗口</span>'+
+        '<span><i style="background:#f59e0b;opacity:.55"></i>警戒</span>'+
+        '<span><i style="background:#ef4444;opacity:.55"></i>过高</span></div>'+
       '<div class="insight-row"><span class="ik">急性负荷（7天日均）</span><span class="iv">'+acute.toFixed(1)+' km</span></div>'+
       '<div class="insight-row"><span class="ik">慢性负荷（28天日均）</span><span class="iv">'+chronic.toFixed(1)+' km</span></div>'+
-      '<div class="insight-row"><span class="ik">状态</span><span class="iv" style="color:'+zcolor+'">'+zone+'</span></div>'+
       '<div class="insight-row"><span class="ik">建议</span><span class="iv">'+advice+'</span></div>';
+    svgLoadMeter("loadMonitorChart", acl);
   }
 })();
+
+// 完赛成绩预测图：时间轴上标出目标区、预测区间/中值与近期样本落点。
+// est: {sec, samples:[秒...]}；goalFast/goalSlow 为目标区间秒数（越小越快）。
+function svgRacePredict(id, est, goalFast, goalSlow) {
+  const el = document.getElementById(id);
+  if (!el || !est || !est.sec) return;
+  const W = 340, H = 196, L = 16, R = 16, T = 34, B = 42;
+  const pw = W - L - R, ph = H - T - B;
+  const clock = sec => { sec = Math.round(sec); return Math.floor(sec/3600)+":"+String(Math.floor(sec%3600/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0"); };
+  const lo = est.sec * 0.98, hi = est.sec * 1.02, samples = est.samples || [];
+  let dmin = Math.min.apply(null, [goalFast, lo].concat(samples));
+  let dmax = Math.max.apply(null, [goalSlow, hi].concat(samples));
+  const pad = (dmax - dmin) * 0.12 || 600;
+  dmin -= pad; dmax += pad;
+  const X = v => L + (v - dmin) / (dmax - dmin) * pw;
+  const inGoal = est.sec <= goalSlow && est.sec >= goalFast;
+  const pcolor = est.sec < goalFast ? "#2563eb" : (inGoal ? "#10b981" : "#f59e0b");
+  let s = '<svg viewBox="0 0 '+W+' '+H+'" role="img" style="display:block;width:100%;height:auto">';
+  // 目标区带
+  const gx1 = X(goalFast), gx2 = X(goalSlow);
+  s += '<rect x="'+gx1+'" y="'+(T+14)+'" width="'+(gx2-gx1)+'" height="'+(ph-14)+'" fill="rgba(16,185,129,.16)" rx="3"/>';
+  s += '<text x="'+((gx1+gx2)/2)+'" y="'+(T+27)+'" text-anchor="middle" font-size="9" fill="#047857">目标区</text>';
+  // 竖向网格 + 时间刻度（h:mm）
+  for (let i = 0; i <= 4; i++) {
+    const v = dmin + (dmax - dmin) * i / 4, xx = X(v);
+    s += '<line x1="'+xx+'" y1="'+T+'" x2="'+xx+'" y2="'+(T+ph)+'" style="stroke:var(--border)" stroke-width="1"/>';
+    s += '<text x="'+xx+'" y="'+(H-16)+'" text-anchor="middle" font-size="9" style="fill:var(--muted)">'+clock(v).slice(0,-3)+'</text>';
+  }
+  // 预测区间带 + 中值指针
+  const px1 = X(lo), px2 = X(hi), py = T + 1, pxc = X(est.sec);
+  s += '<rect x="'+px1+'" y="'+py+'" width="'+Math.max(2,px2-px1)+'" height="9" rx="4" fill="rgba(245,158,11,.5)"/>';
+  s += '<line x1="'+pxc+'" y1="'+(py+11)+'" x2="'+pxc+'" y2="'+(T+ph)+'" stroke="'+pcolor+'" stroke-width="2" stroke-dasharray="3 2"/>';
+  s += '<circle cx="'+pxc+'" cy="'+(py+4)+'" r="5" fill="'+pcolor+'" stroke="#fff" stroke-width="1.5"><title>预测中值 '+clock(est.sec)+'</title></circle>';
+  // 近期样本落点
+  samples.forEach(sec => {
+    s += '<circle cx="'+X(sec)+'" cy="'+(T+ph-7)+'" r="3" fill="#60a5fa" opacity=".85"><title>样本 '+clock(sec)+'</title></circle>';
+  });
+  s += '</svg>';
+  el.innerHTML = s;
+}
+
+// 负荷分区仪表带：ACL 四区间着色，当前值以指针+圆点标注。
+function svgLoadMeter(id, acl) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const W = 340, H = 196, L = 16, R = 16, T = 46, bandH = 30;
+  const pw = W - L - R;
+  const X = v => L + Math.max(0, Math.min(2, v)) / 2 * pw;
+  const zones = [
+    { a:0,   b:0.8, name:"偏低",   c:"rgba(37,99,235,.22)" },
+    { a:0.8, b:1.3, name:"最佳窗口", c:"rgba(16,185,129,.24)" },
+    { a:1.3, b:1.5, name:"警戒",   c:"rgba(245,158,11,.26)" },
+    { a:1.5, b:2,   name:"过高",   c:"rgba(239,68,68,.22)" }
+  ];
+  let s = '<svg viewBox="0 0 '+W+' '+H+'" role="img" style="display:block;width:100%;height:auto">';
+  zones.forEach(z => {
+    s += '<rect x="'+X(z.a)+'" y="'+T+'" width="'+(X(z.b)-X(z.a))+'" height="'+bandH+'" fill="'+z.c+'"/>';
+    s += '<text x="'+((X(z.a)+X(z.b))/2)+'" y="'+(T+bandH+16)+'" text-anchor="middle" font-size="9" style="fill:var(--muted)">'+z.name+'</text>';
+  });
+  [0.8, 1.3, 1.5].forEach(v => {
+    s += '<line x1="'+X(v)+'" y1="'+(T-5)+'" x2="'+X(v)+'" y2="'+(T+bandH+5)+'" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 2"/>';
+  });
+  [0, 0.5, 1, 1.5, 2].forEach(v => {
+    s += '<text x="'+X(v)+'" y="'+(T-12)+'" text-anchor="middle" font-size="9" style="fill:var(--muted)">'+v.toFixed(1)+'</text>';
+  });
+  if (acl != null) {
+    let zc = "#6b7280";
+    if (acl < 0.8) zc = "#2563eb"; else if (acl <= 1.3) zc = "#10b981"; else if (acl <= 1.5) zc = "#f59e0b"; else zc = "#ef4444";
+    const cx = X(acl);
+    s += '<line x1="'+cx+'" y1="'+(T-8)+'" x2="'+cx+'" y2="'+(T+bandH+8)+'" stroke="'+zc+'" stroke-width="2.5"/>';
+    s += '<circle cx="'+cx+'" cy="'+(T+bandH/2)+'" r="6" fill="'+zc+'" stroke="#fff" stroke-width="2"><title>ACL '+acl.toFixed(2)+'</title></circle>';
+  }
+  s += '</svg>';
+  el.innerHTML = s;
+}
 
 // 周跑量环比柱状图：柱子按相对上周的涨跌着色，本周高亮，叠加目标参考线。
 // weeks: [{label, full, km, delta, isThis}]
